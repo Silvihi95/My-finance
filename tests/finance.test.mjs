@@ -128,7 +128,10 @@ test('Transfers, saving allocations and pots do not inflate assets or expenses',
 })
 test('Estimates excluded from real balance and included in forecast', () => {
   const plan = empty().plan
-  plan.payments = [{ ...newPayment(), amount: 200, status: 'Geschätzt', interval: 'Einmalig' }]
+  plan.assets = [{ ...newAsset(), amount: 0 }]
+  plan.payments = [
+    { ...newPayment(), account: plan.assets[0].id, amount: 200, status: 'Geschätzt', interval: 'Einmalig' },
+  ]
   assert.equal(ledger(plan).snapshot(today()).cash, 0)
   assert.equal(forecast(plan, 1)[0].cash, -200)
 })
@@ -137,10 +140,12 @@ test('Future changes to savings rates adjust the goal date and forecast without 
   const pot = {
     ...newPot(),
     target: 500,
+    account: 'giro',
     monthly: 100,
     emergency: true,
     changes: [{ date: shift(today(), 2), monthly: 200 }],
   }
+  plan.assets = [{ ...newAsset(), id: 'giro', amount: 0 }]
   plan.pots = [pot]
   const rows = forecast(plan, 4)
   assert.equal(targetDate(pot), shift(today(), 3))
@@ -167,7 +172,8 @@ test('Forecast changes income, stops expenses and pays off loans', () => {
 })
 test('Borrowing does not create wealth and principal is not an expense of net worth', () => {
   const plan = empty().plan
-  plan.loans = [{ ...loan, date: shift(today(), 2), rate: 0, payout: true }]
+  plan.assets = [{ ...newAsset(), amount: 0 }]
+  plan.loans = [{ ...loan, account: plan.assets[0].id, date: shift(today(), 2), rate: 0, payout: true }]
   const rows = forecast(plan, 4)
   assert.equal(rows[1].cash, 12000)
   assert.equal(rows[1].debt, 12000)
@@ -176,7 +182,10 @@ test('Borrowing does not create wealth and principal is not an expense of net wo
 })
 test('Investment sale releases cash exactly once', () => {
   const plan = empty().plan
-  plan.assets = [{ ...newAsset(), type: 'Aktien', amount: 1200, end: shift(today(), 1), sale: 1300 }]
+  plan.assets = [
+    { ...newAsset(), id: 'giro', amount: 0 },
+    { ...newAsset(), account: 'giro', type: 'Aktien', amount: 1200, end: shift(today(), 1), sale: 1300 },
+  ]
   const rows = forecast(plan, 3)
   assert.equal(rows[0].net, 1200)
   assert.equal(rows[1].assets, 0)
@@ -217,7 +226,7 @@ test('A future vehicle loan starts on the purchase date and preserves opening we
     { ...newAsset(), amount: 10000 },
     { ...newAsset(), type: 'Fahrzeug', amount: 4000 },
   ]
-  const car = { ...newCar(), price: 20000, capital: 3000, trade: 4000, rate: 4 }
+  const car = { ...newCar(), account: plan.assets[0].id, price: 20000, capital: 3000, trade: 4000, rate: 4 }
   const rows = forecast(vehicleScenario(plan, car, shift(today(), 2)), 4)
   assert.equal(rows[1].debt, 0)
   assert.equal(rows[1].net, 14000)

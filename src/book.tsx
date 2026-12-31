@@ -22,6 +22,7 @@ import {
   useApp,
 } from './ui.tsx'
 import { PaymentIcon } from './dashboard.tsx'
+import { needsAssignment, transferTarget } from './assignment.ts'
 
 export function Book() {
   const { data, edit, update } = useApp()
@@ -37,7 +38,12 @@ export function Book() {
       (p) =>
         occurrence(p, m) >= data.startDate &&
         (type === 'Alle' || p.type === type) &&
-        (!account || p.account === account || p.destination === account) &&
+        (!account ||
+          (account === 'unassigned'
+            ? needsAssignment(data.plan, p)
+            : p.account === account ||
+              p.destination === account ||
+              transferTarget(data.plan, p) === account)) &&
         (p.name + ' ' + p.category).toLowerCase().includes(search.toLowerCase()),
     )
     .sort((a, b) => b.date.localeCompare(a.date))
@@ -101,6 +107,7 @@ export function Book() {
           </label>
           <select aria-label="Konto filtern" value={account} onChange={(e) => selectAccount(e.target.value)}>
             <option value="">Alle Konten</option>
+            <option value="unassigned">Ohne Zuordnung</option>
             {data.plan.assets
               .filter((a) => a.type === 'Guthaben')
               .map((a) => (
@@ -136,7 +143,8 @@ export function Book() {
               p.end && 'bis ' + dateLabel(p.end),
               p.status,
               isBooked(p, occurrence(p, m)) ? 'Gebucht' : 'Geplant',
-              data.plan.assets.find((a) => a.id === p.account)?.name,
+              data.plan.assets.find((a) => a.id === p.account)?.name || 'Ohne Zuordnung',
+              data.plan.assets.find((a) => a.id === transferTarget(data.plan, p))?.name,
             ]
               .filter(Boolean)
               .join(' · ')}
@@ -273,8 +281,11 @@ export function MonthEvents({
               e.type === 'Umbuchung' ? 'Umbuchung' : e.category,
               e.status,
               e.booked ? 'Gebucht' : 'Geplant',
-              plan.assets.find((a) => a.id === e.account)?.name,
-              e.type === 'Umbuchung' && plan.assets.find((a) => a.id === e.destination)?.name,
+              plan.assets.find((a) => a.id === e.account)?.name || 'Ohne Zuordnung',
+              ['Umbuchung', 'Rücklage', 'Entnahme'].includes(e.type) &&
+                plan.assets.find(
+                  (a) => a.id === (e.destination || plan.pots.find((x) => x.id === e.pot)?.account),
+                )?.name,
             ]
               .filter(Boolean)
               .join(' · ')}

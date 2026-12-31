@@ -3,6 +3,7 @@ import { Trends, BudgetRing } from './insights.tsx'
 import { Milestones } from './goals.tsx'
 import { notice } from './contracts.tsx'
 import { Reconcile } from './monthly.tsx'
+import { UnassignedBookings } from './unassigned.tsx'
 import { potRate } from './savings.ts'
 import { useState, type ReactNode } from 'react'
 import {
@@ -286,14 +287,7 @@ export function Dashboard() {
               click={() => go('Vermögen')}
             />
           ))}
-        {snap.balances.has('') && (
-          <Row
-            title="Ohne Zuordnung"
-            detail="Buchungen"
-            amount={snap.balances.get('')}
-            click={() => go('Vermögen')}
-          />
-        )}
+        <UnassignedBookings />
         {!plan.assets.some((a) => a.type === 'Guthaben') && (
           <Add kind="assets" item={{ ...newAsset(), date: planningDay(data) }} />
         )}
@@ -554,17 +548,12 @@ export function Assets() {
           ]}
         />
       )}
+      <UnassignedBookings />
       <Section
         title="Konten und Vermögenswerte"
         tools={<Add kind="assets" item={{ ...newAsset(), date: planningDay(data) }} />}
       >
-        <p>
-          Jedes Konto hat einen eigenen Stichtag. Beträge ohne Zuordnung erscheinen bei mehreren Konten
-          separat.
-        </p>
-        {snap.balances.has('') && (
-          <Row title="Ohne Zuordnung" detail="Buchungen ohne Konto" amount={snap.balances.get('')} />
-        )}
+        <p>Der Anfangsbestand gilt vor den Buchungen am jeweiligen Kontostichtag.</p>
         {plan.assets.map((a) => (
           <div key={a.id}>
             <Row

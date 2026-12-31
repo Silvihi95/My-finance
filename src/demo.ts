@@ -38,6 +38,7 @@ export function demo() {
     { ...newAsset(), name: 'Welt-ETF', type: 'Aktien', date, amount: 18400, growth: 4 },
     { ...newAsset(), name: 'Kleinwagen', type: 'Fahrzeug', date, amount: 9200, growth: -9 },
   ]
+  plan.defaultAccount = plan.assets[0].id
   const add = (name: string, amount: number, d: number, opts: Partial<Payment> = {}) =>
     plan.payments.push({
       ...newPayment(),
@@ -81,9 +82,19 @@ export function demo() {
   ]
   plan.jobs = [
     { ...newJob(), date: shift(today(), -2), name: 'Illustration', amount: 560, account: plan.assets[0].id },
-    { ...newJob(), name: 'Website', open: true, amount: 750, date: shift(today(), 1) },
+    {
+      ...newJob(),
+      name: 'Website',
+      open: true,
+      amount: 750,
+      date: shift(today(), 1),
+      account: plan.defaultAccount,
+    },
   ]
-  for (const p of plan.pots) p.account = plan.assets[1].id
+  for (const p of plan.pots) {
+    p.account = plan.assets[1].id
+    p.sourceAccount = plan.defaultAccount
+  }
   plan.retirement = [
     { ...newRetirement(), name: 'Gesetzliche Rente', pension: 1650, tax: 12, account: plan.assets[0].id },
     {
@@ -123,6 +134,7 @@ export function demo() {
       fuel: 80,
     },
   ]
+  for (const car of data.cars) car.account = plan.defaultAccount
   data.scenarios = [
     { ...structuredClone(plan), id: id(), name: 'Aktuelles Auto behalten' },
     vehicleScenario(plan, data.cars[1], shift(today(), 1)),

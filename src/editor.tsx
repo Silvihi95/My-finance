@@ -74,11 +74,18 @@ export function EditorDialog({ editor, close }: { editor: Editor; close: () => v
   }
   const [draft, set] = useState<Entry>(() => {
     if (occurrence) return singleEntry(occurrence)
-    if (!exists && 'date' in item && item.date < data.startDate) return { ...item, date: planningDay(data) }
     if (kind === 'payments') {
       const payment = item as Payment
+      if (!exists) {
+        const date = payment.date < data.startDate ? planningDay(data) : payment.date
+        const account =
+          payment.account || (plan.defaultAccount !== payment.destination ? plan.defaultAccount : '')
+        return { ...payment, date, account }
+      }
       return { ...payment, booked: payment.interval === 'Einmalig' && isBooked(payment, payment.date) }
     }
+    if (kind === 'pots' && !exists) return { ...item, sourceAccount: plan.defaultAccount } as Pot
+    if (!exists && 'date' in item && item.date < data.startDate) return { ...item, date: planningDay(data) }
     if (kind === 'assets' || kind === 'loans') {
       const entry = item as Asset | Loan
       const date = 'end' in entry ? entry.end : entry.start || shift(entry.date, -1)
@@ -118,6 +125,28 @@ export function EditorDialog({ editor, close }: { editor: Editor; close: () => v
           schedule(result.data as Loan)
         } catch (e) {
           setError((e as Error).message)
+          return
+        }
+      }
+      if (
+        kind === 'payments' &&
+        p.account &&
+        accounts.find((a) => a.id === p.account)!.date > p.date &&
+        (!exists || p.date !== (item as Payment).date || p.account !== (item as Payment).account)
+      ) {
+        setError('Die Buchung liegt vor dem Kontostichtag. Wähle ein anderes Konto oder ändere das Datum.')
+        return
+      }
+      if (kind === 'payments' && ['Rücklage', 'Entnahme'].includes(p.type)) {
+        const pot = plan.pots.find((x) => x.id === p.pot)
+        const target = p.destination || (p.type === 'Rücklage' ? pot?.account : '')
+        if (
+          !p.account ||
+          !target ||
+          (target === p.account && !pot) ||
+          (pot && (p.type === 'Rücklage' ? target : p.account) !== pot.account)
+        ) {
+          setError('Wähle ein Quellkonto und ein passendes Zielkonto oder einen Spartopf mit Konto.')
           return
         }
       }
@@ -330,12 +359,12 @@ export function EditorDialog({ editor, close }: { editor: Editor; close: () => v
     )
   }
   function link(
-    key: 'account' | 'destination' | 'pot',
+    key: 'account' | 'destination' | 'pot' | 'sourceAccount',
     label: string,
     options: { id: string; name: string }[],
     required = false,
   ) {
-    const value = (draft as Payment)[key]
+    const value = key === 'sourceAccount' ? s.sourceAccount : p[key]
     return (
       <label>
         {label}
@@ -346,6 +375,12 @@ export function EditorDialog({ editor, close }: { editor: Editor; close: () => v
             set({
               ...draft,
               [key]: e.target.value,
+              ...(kind === 'payments' && key === 'pot' && p.type === 'Rücklage'
+                ? { destination: plan.pots.find((x) => x.id === e.target.value)?.account || '' }
+                : {}),
+              ...(kind === 'payments' && key === 'pot' && p.type === 'Entnahme'
+                ? { account: plan.pots.find((x) => x.id === e.target.value)?.account || '' }
+                : {}),
               ...(kind === 'goals' && key === 'pot'
                 ? { account: '' }
                 : kind === 'goals' && key === 'account'
@@ -466,10 +501,16 @@ export function EditorDialog({ editor, close }: { editor: Editor; close: () => v
                     'account',
                     ['Umbuchung', 'Rücklage', 'Entnahme'].includes(p.type) ? 'Von Konto' : 'Konto',
                     accounts,
-                    p.type === 'Umbuchung' || p.type === 'Wertpapierkauf',
+                    ['Umbuchung', 'Wertpapierkauf', 'Rücklage', 'Entnahme'].includes(p.type),
                   )}
                   {['Rücklage', 'Entnahme', 'Ausgabe'].includes(p.type) && link('pot', 'Spartopf', plan.pots)}
-                  {['Rücklage', 'Entnahme'].includes(p.type) && link('destination', 'Zielkonto', accounts)}
+                  {['Rücklage', 'Entnahme'].includes(p.type) &&
+                    link(
+                      'destination',
+                      'Zielkonto',
+                      accounts.filter((a) => p.pot || a.id !== p.account),
+                      !p.pot || p.type === 'Entnahme',
+                    )}
                   {p.type === 'Umbuchung' &&
                     link(
                       'destination',
@@ -697,7 +738,8 @@ export function EditorDialog({ editor, close }: { editor: Editor; close: () => v
               )}
               {field('deadline', 'Zieldatum (optional)', 'optional')}
               {field('emergency', 'Frei verfügbare Notfallreserve', 'checkbox')}
-              {link('account', 'Konto', accounts)}
+              {link('sourceAccount', 'Quellkonto', accounts, s.automatic || s.monthly > 0)}
+              {link('account', 'Zielkonto', accounts, s.automatic || s.monthly > 0)}
             </>
           )}
           {kind === 'goals' && (

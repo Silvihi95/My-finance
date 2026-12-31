@@ -49,9 +49,6 @@ export function Year() {
   const totals = sum(rows, (r) => r.income)
   const expense = sum(rows, (r) => r.fixed + r.variable)
   const accountList = plan.assets.filter((a) => a.type === 'Guthaben')
-  const accounts = rows.some((r) => r.balances.has(''))
-    ? [...accountList, { id: '', name: 'Ohne Zuordnung' }]
-    : accountList
   const columns: [string, (r: (typeof rows)[number]) => number][] = [
     ['Einnahmen', (r) => r.income],
     ['Davon Sonderzahlungen', (r) => r.bonus],
@@ -65,7 +62,7 @@ export function Year() {
     ['Frei verfügbar', (r) => r.free],
     ['Ersparnisse', (r) => r.savings],
     ['Guthaben', (r) => (selectedAccount ? (r.balances.get(selectedAccount) ?? 0) : r.cash)],
-    ...accounts
+    ...accountList
       .filter((a) => !selectedAccount || a.id === selectedAccount)
       .map(
         (a) =>

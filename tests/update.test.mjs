@@ -16,6 +16,7 @@ import { ledger, forecast, monthRows } from '../src/finance.ts'
 import { purchasePlan, purchaseCheck, goalProgress } from '../src/targets.ts'
 import { potRate, requiredRate } from '../src/savings.ts'
 import { validate, backup, restore } from '../src/storage.ts'
+import { assignAccounts, unassigned } from '../src/assignment.ts'
 
 const now = today()
 const date = (n) => shift(now, n)
@@ -35,6 +36,114 @@ const plan = () => {
   ]
   return p
 }
+test('Unassigned payments affect the budget only, with zero, one or several accounts', () => {
+  for (const count of [0, 1, 2]) {
+    const p = plan()
+    p.assets = p.assets.slice(0, count)
+    p.defaultAccount = p.assets[0]?.id || ''
+    p.payments = [
+      pay(2800, 'Einnahme', { booked: true }),
+      pay(1400, 'Ausgabe', { booked: true }),
+      pay(100, 'Einnahme', { date: date(1), interval: 'Einmalig' }),
+    ]
+    const book = ledger(p)
+    const actual = book.snapshot(now)
+    const row = forecast(p, 2)[1]
+    assert.equal(book.budget(month(now)).paid.free, 1400)
+    assert.equal(row.free, 1500)
+    for (const view of [actual, row]) {
+      assert.equal(view.balances.size, count)
+      assert.equal(view.balances.has(''), false)
+      assert.equal(view.cash, [0, 5000, 6000][count])
+      assert.equal(view.net, view.cash)
+      assert.equal(view.savings, count === 2 ? 1000 : 0)
+    }
+  }
+})
+test('Single and bulk assignment preserve the series, exceptions, budget and backup', async () => {
+  const data = empty()
+  const p = (data.plan = plan())
+  const [a, b] = p.assets
+  p.defaultAccount = a.id
+  const series = pay(400, 'Einnahme', { bookedUntil: now, skipped: [date(1)] })
+  p.payments = [
+    series,
+    pay(100, 'Ausgabe', { interval: 'Einmalig', booked: true }),
+    pay(50, 'Ausgabe', { account: b.id }),
+  ]
+  const original = structuredClone(p)
+  const one = assignAccounts(p, [series.id], a.id, '')
+  assert.equal(ledger(one).snapshot(now).cash, 6400)
+  assert.equal(unassigned(one).length, 1)
+  assert.deepEqual(p, original)
+  data.plan = assignAccounts(
+    p,
+    unassigned(p).map((x) => x.id),
+    a.id,
+    '',
+  )
+  assert.equal(unassigned(data.plan).length, 0)
+  assert.equal(ledger(data.plan).snapshot(now).cash, 6300)
+  assert.equal(forecast(data.plan, 2)[1].cash, 6200)
+  assert.equal(data.plan.payments[2].account, b.id)
+  assert.deepEqual(data.plan.payments[0].skipped, series.skipped)
+  assert.deepEqual(await restore(await backup(data, ''), ''), data)
+  assert.throws(() => assignAccounts(p, [series.id], 'missing', ''))
+  assert.throws(() => assignAccounts(p, [series.id, p.payments[2].id], a.id, ''))
+  assert.deepEqual(p, original)
+})
+test('A later assignment respects opening and reconciliation dates, including same-day transactions', () => {
+  const p = plan()
+  const a = p.assets[0]
+  p.payments = [
+    pay(100, 'Abgleich', {
+      booked: true,
+      account: a.id,
+      interval: 'Einmalig',
+      correction: { before: 5000, after: 5100 },
+    }),
+    pay(100, 'Einnahme', { booked: true, interval: 'Einmalig' }),
+    pay(800, 'Ausgabe', { booked: true, date: date(-1), interval: 'Einmalig' }),
+    pay(50, 'Ausgabe', { date: date(1), interval: 'Einmalig' }),
+  ]
+  const assigned = assignAccounts(
+    p,
+    unassigned(p).map((x) => x.id),
+    a.id,
+    '',
+  )
+  assert.equal(ledger(assigned).snapshot(now).balances.get(a.id), 5100)
+  assert.equal(forecast(assigned, 2)[1].balances.get(a.id), 5050)
+  assert.equal(ledger(assigned).budget(month(now)).paid.income, 100)
+})
+test('Partial savings assignments never create money, even with split income or unlinked pots', () => {
+  const p = plan()
+  const [a, b] = p.assets
+  const deposit = pay(400, 'Rücklage', { destination: b.id, booked: true, interval: 'Einmalig' })
+  p.payments = [deposit, pay(800, 'Einnahme', { shares: [{ account: b.id, percent: 50 }] })]
+  p.pots = [{ ...newPot(), name: 'Frei', amount: 1200, target: 2000 }]
+  const before = forecast(p, 1)[0]
+  assert.equal(before.savings, 1000)
+  assert.equal(before.reserve, 0)
+  assert.equal(before.cash, 6000)
+  const assigned = assignAccounts(p, [deposit.id], a.id, '')
+  const after = forecast(assigned, 1)[0]
+  assert.equal(after.balances.get(a.id), 4600)
+  assert.equal(after.balances.get(b.id), 1400)
+  assert.equal(after.cash, 6000)
+  assert.equal(after.savings, 1400)
+})
+test('Automatic deposits debit the source and credit the target exactly once', () => {
+  const p = plan()
+  const [a, b] = p.assets
+  p.pots = [{ ...newPot(), name: 'Urlaub', account: b.id, sourceAccount: a.id, monthly: 200, target: 2000 }]
+  const row = forecast(p, 2)[1]
+  assert.equal(row.balances.get(a.id), 4800)
+  assert.equal(row.balances.get(b.id), 1200)
+  assert.equal(row.cash, 6000)
+  assert.equal(row.savings, 1200)
+  assert.equal(row.reserve, 200)
+})
 test('Sparrate reduziert das freie Budget einmal und bleibt Vermögen', () => {
   const p = plan()
   const [a, b] = p.assets
@@ -73,7 +182,13 @@ test('Umbuchungen zählen nicht zum Budget und Entnahmen reduzieren die Rücklag
   p.pots = [pot]
   p.payments = [
     pay(100, 'Umbuchung', { account: a.id, destination: b.id, booked: true, interval: 'Einmalig' }),
-    pay(250, 'Entnahme', { pot: pot.id, destination: a.id, booked: true, interval: 'Einmalig' }),
+    pay(250, 'Entnahme', {
+      account: b.id,
+      pot: pot.id,
+      destination: a.id,
+      booked: true,
+      interval: 'Einmalig',
+    }),
   ]
   const r = forecast(p, 1)[0]
   assert.equal(r.cash, 6000)
@@ -123,10 +238,16 @@ test('Monatswechsel, Erhöhung, Pause und Ende ohne rückwirkende Änderungen', 
 })
 test('Einzeltermin ersetzt Serie, Soll bleibt bei der Verbuchung erhalten', () => {
   const p = plan()
-  const series = pay(200, 'Ausgabe', { skipped: [now] })
+  const series = pay(200, 'Ausgabe', { account: p.assets[0].id, skipped: [now] })
   p.payments = [
     series,
-    pay(150, 'Ausgabe', { interval: 'Einmalig', original: series.id, planned: 200, booked: true }),
+    pay(150, 'Ausgabe', {
+      account: series.account,
+      interval: 'Einmalig',
+      original: series.id,
+      planned: 200,
+      booked: true,
+    }),
   ]
   const r = forecast(p, 1)[0]
   assert.equal(r.fixed, 200)
@@ -156,7 +277,15 @@ test('Vertragsänderung und Ende nutzen dieselbe Buchung', () => {
 test('Jahresrücklage endet centgenau bei Fälligkeit', () => {
   const p = plan()
   p.pots = [
-    { ...newPot(), name: 'Jahresbeitrag', target: 1200, amount: 200, automatic: true, deadline: date(5) },
+    {
+      ...newPot(),
+      account: p.assets[1].id,
+      name: 'Jahresbeitrag',
+      target: 1200,
+      amount: 200,
+      automatic: true,
+      deadline: date(5),
+    },
   ]
   const rows = forecast(p, 7)
   assert.equal(rows[5].reserve, 1200)
@@ -206,7 +335,17 @@ test('Fehlende Historie und laufende Schätzung sind explizit getrennt', () => {
 })
 test('Tilgung senkt die Schuld; das Nettovermögen sinkt um die Zinsen', () => {
   const p = plan()
-  p.loans = [{ ...newLoan(), name: 'Kredit', amount: 1200, rate: 12, months: 12, date: date(1) }]
+  p.loans = [
+    {
+      ...newLoan(),
+      account: p.assets[0].id,
+      name: 'Kredit',
+      amount: 1200,
+      rate: 12,
+      months: 12,
+      date: date(1),
+    },
+  ]
   const rows = forecast(p, 2)
   assert.equal(rows[0].net - rows[1].net, 12)
   assert.equal(rows[1].credit, rows[1].fixed)

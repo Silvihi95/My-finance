@@ -259,7 +259,7 @@ export const payment = z
     ...base,
     type: z.enum(['Ausgabe', 'Einnahme', 'Rücklage', 'Umbuchung', 'Entnahme', 'Abgleich', 'Wertpapierkauf']),
     category: name,
-    amount: money.positive(),
+    amount: money,
     date,
     end: optionalDate,
     interval: z.enum([...intervals, 'Individuell']),
@@ -283,6 +283,7 @@ export const payment = z
     planned: money.optional(),
   })
   .refine(uniqueMonths, 'Pro Monat ist eine Änderung möglich.')
+  .refine((p) => p.amount > 0 || p.type === 'Abgleich', 'Bitte einen positiven Betrag angeben.')
   .refine(
     (p) =>
       validShares(p.shares) &&
@@ -304,6 +305,7 @@ export const payment = z
   )
 export const pot = z
   .object({
+    sourceAccount: account,
     ...base,
     amount: money,
     target: money.positive(),
@@ -412,6 +414,7 @@ export const plan = z.object({
   loans: z.array(loan),
   jobs: z.array(job),
   businessAccount: account,
+  defaultAccount: account,
   tax: rate.min(0).max(100),
   retirement: z.array(retirement).default([]),
   profile: profile.default(defaultProfile),
@@ -477,6 +480,7 @@ export const empty = (): Data => ({
     loans: [],
     jobs: [],
     businessAccount: '',
+    defaultAccount: '',
     tax: 25,
     retirement: [],
     profile: defaultProfile(),
@@ -606,6 +610,7 @@ export const newAsset = (): Asset => ({
   sale: 0,
 })
 export const newPot = (): Pot => ({
+  sourceAccount: '',
   annual: false,
   automatic: false,
   start: '',

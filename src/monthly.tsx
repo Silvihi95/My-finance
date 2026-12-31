@@ -17,10 +17,6 @@ export function Reconcile({ account, at, close }: { account: Asset; at: string; 
       <form
         onSubmit={(e) => {
           e.preventDefault()
-          if (!delta) {
-            close()
-            return
-          }
           const p = {
             ...newPayment(),
             name: note.trim() || 'Kontostandsabgleich',

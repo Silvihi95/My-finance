@@ -51,11 +51,17 @@ export function validate(raw: unknown) {
 }
 export function checkLinks(p: Plan) {
   const accounts = new Set(p.assets.filter((a) => a.type === 'Guthaben').map((a) => a.id))
+  if (
+    p.defaultAccount &&
+    !p.assets.some((a) => a.id === p.defaultAccount && a.type === 'Guthaben' && a.accountType === 'Girokonto')
+  )
+    throw Error('Bitte zuerst das Standard-Girokonto in den Einstellungen ändern.')
   const entries = [
     ...p.loans,
     ...p.assets,
     ...p.jobs,
     ...p.pots,
+    ...p.pots.map((pot) => ({ account: pot.sourceAccount })),
     ...p.payments,
     ...p.retirement,
     ...p.loans.flatMap((l) => l.redirect),
@@ -90,7 +96,11 @@ export function checkLinks(p: Plan) {
     if (entry.original && entry.original === entry.id) throw Error('Ungültiger Einzeltermin')
     if ((type === 'Rücklage' || type === 'Entnahme') && destination && !accounts.has(destination))
       throw Error('Das Zielkonto fehlt.')
-    if (entry.account && p.assets.find((a) => a.id === entry.account)!.date > entry.date)
+    if (
+      entry.account &&
+      p.assets.find((a) => a.id === entry.account)!.date > entry.date &&
+      !['Einnahme', 'Ausgabe'].includes(type)
+    )
       throw Error('Die Buchung liegt vor dem Kontostichtag.')
     if (transfer && !account && !destination) continue
     if (transfer || allocation === 'Konto') {

@@ -92,7 +92,9 @@ test('Savings allocation changes the pot without duplicating money', () => {
 })
 test('Planned confirmed payments, expected and hypothetical events only affect forecasts', () => {
   const plan = planWithAccounts()
-  plan.payments = ['Bestätigt', 'Erwartet', 'Hypothetisch'].map((status) => payment({ status }))
+  plan.payments = ['Bestätigt', 'Erwartet', 'Hypothetisch'].map((status) =>
+    payment({ status, account: plan.assets[0].id }),
+  )
   const book = ledger(plan)
   assert.equal(book.snapshot(now).cash, 3000)
   assert.equal(book.budget(month(now), true).actual, 0)
@@ -116,11 +118,19 @@ test('Income split to account, recurring bonuses, salary changes and fixed end d
     payment({
       type: 'Einnahme',
       interval: 'Monatlich',
+      account: a.id,
       amount: 1000,
       changes: [{ date: inMonth(2), monthly: 1300 }],
       end: inMonth(3),
     }),
-    payment({ type: 'Einnahme', interval: 'Quartalsweise', amount: 600, date: inMonth(1), end: inMonth(4) }),
+    payment({
+      type: 'Einnahme',
+      account: a.id,
+      interval: 'Quartalsweise',
+      amount: 600,
+      date: inMonth(1),
+      end: inMonth(4),
+    }),
   ]
   const rows = forecast(plan, 6)
   assert.equal(rows[0].balances.get(b.id), 2100)
@@ -170,6 +180,7 @@ test('Retirement contributions, employer support, taxes, capital and pension', (
   const p = {
     ...newRetirement(),
     name: 'Vertrag',
+    account: plan.assets[0].id,
     amount: 1000,
     monthly: 100,
     employer: 50,
@@ -200,14 +211,24 @@ test('Retirement contributions, employer support, taxes, capital and pension', (
 test('Long-term projections stop contributions and compound returns', () => {
   const plan = planWithAccounts()
   plan.profile = { birth: inMonth(-30 * 12), age: 67, horizon: 110, inflation: 2 }
-  plan.retirement = [{ ...newRetirement(), name: 'ETF', amount: 1000, monthly: 100, end: now, growth: 5 }]
+  plan.retirement = [
+    {
+      ...newRetirement(),
+      account: plan.assets[0].id,
+      name: 'ETF',
+      amount: 1000,
+      monthly: 100,
+      end: now,
+      growth: 5,
+    },
+  ]
   const rows = forecast(plan, monthsToAge(plan, 110))
   assert.equal(rows.length, 961)
   assert.equal(rows[1].cash, 2900)
   assert.ok(rows[12].pensionCapital > 1150)
   assert.ok(rows.at(-1).pensionCapital > rows[12].pensionCapital)
 })
-test('Version 1 migration preserves posted balances and copied scenarios', async () => {
+test('Version 1 migration preserves posted entries and copied scenarios without inferring an account', async () => {
   const data = empty()
   data.version = 1
   data.plan.assets = [account('Girokonto', 500)]
@@ -232,9 +253,11 @@ test('Version 1 migration preserves posted balances and copied scenarios', async
   }
   const migrated = await restore(JSON.stringify(data), '')
   assert.equal(migrated.version, 4)
-  assert.equal(ledger(migrated.plan).snapshot(now).cash, 300)
-  assert.equal(ledger(migrated.scenarios[0]).snapshot(now).cash, 300)
-  assert.equal(forecast(migrated.plan, 2)[1].cash, 100)
+  assert.equal(ledger(migrated.plan).snapshot(now).cash, 500)
+  assert.equal(ledger(migrated.scenarios[0]).snapshot(now).cash, 500)
+  assert.equal(ledger(migrated.plan).budget(month(inMonth(-1))).paid.fixed, 200)
+  assert.equal(forecast(migrated.plan, 2)[1].cash, 500)
+  assert.equal(forecast(migrated.plan, 2)[1].fixed, 200)
   assert.deepEqual(validate(migrated), migrated)
   assert.deepEqual(await restore(await backup(migrated, 'test'), 'test'), migrated)
 })

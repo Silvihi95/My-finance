@@ -25,26 +25,19 @@ export function potRate(p: Pot, m: string, amount = p.amount) {
   return Math.min(scheduled, Math.max(0, round(p.target - amount)))
 }
 
-export function savingTotals(
-  plan: Plan,
-  balances: Map<string, number>,
-  pots: Map<string, number>,
-  other: number,
-) {
+export function savingTotals(plan: Plan, balances: Map<string, number>, pots: Map<string, number>) {
   const covered = new Map<string, number>()
-  let loose = other,
-    emergency = 0,
+  let emergency = 0,
     bound = 0
   for (const p of plan.pots) {
+    if (!balances.has(p.account)) continue
     const value = pots.get(p.id) ?? 0
     if (p.emergency) emergency += value
     else bound += value
-    if (p.account) covered.set(p.account, (covered.get(p.account) ?? 0) + value)
-    else loose += value
+    covered.set(p.account, (covered.get(p.account) ?? 0) + value)
   }
   let savings = 0,
-    locked = 0,
-    unallocated = balances.get('') ?? 0
+    locked = 0
   const freeBalances = new Map(balances)
   const shortfalls = new Map<string, number>()
   for (const a of plan.assets) {
@@ -71,7 +64,6 @@ export function savingTotals(
         break
       default:
         savings += Math.min(reserved, Math.max(0, balance))
-        unallocated += Math.max(0, balance - reserved)
     }
     freeBalances.set(
       a.id,
@@ -79,8 +71,7 @@ export function savingTotals(
     )
   }
   const cash = sum([...balances.values()], (v) => v)
-  savings += Math.min(loose, Math.max(0, unallocated))
-  const reserve = round(sum([...pots.values()], (v) => v) + other)
+  const reserve = sum([...covered.values()], (v) => v)
   return {
     shortfalls,
     freeBalances,

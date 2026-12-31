@@ -22,7 +22,7 @@ Die App startet leer. Unter **Übersicht → Beispieldaten ansehen** kannst du m
 
 ## Die ersten Schritte
 
-1. Unter **Vermögen** dein Guthaben zum Stichtag vor den Buchungen dieses Tages erfassen. Jedes Konto hat einen eigenen Stichtag, eine Farbe und einen optionalen Zinssatz. Bei mehreren Konten erscheint Geld ohne Kontozuordnung in einer eigenen Zeile.
+1. Unter **Vermögen** dein Guthaben zum Stichtag vor den Buchungen dieses Tages erfassen. Jedes Konto hat einen eigenen Stichtag, eine Farbe und einen optionalen Zinssatz.
 2. Unter **Haushaltsbuch** Einnahmen und Ausgaben erfassen. Für gemeinsame Kosten den Gesamtbetrag und den eigenen Anteil eingeben. Ein optionales Enddatum begrenzt die Serie einschließlich dieses Tages.
 3. Unter **Kredite** die erste Rate und bei Bedarf den Kreditbeginn hinterlegen. Ein bestehender Kredit kann mit der aktuellen Restschuld und der verbleibenden Laufzeit beginnen.
 4. Unter **Spartöpfe** das bereits im Guthaben enthaltene Geld aufteilen. Die monatliche Einzahlung pro Topf einmal erfassen. Zukünftige Änderungen können ab einem frei gewählten Monat gelten.
@@ -39,6 +39,10 @@ Der Kopf zeigt den tatsächlichen Tag und den Planungsbeginn. Übersicht und Ver
 Die Diagramme beginnen standardmäßig im Planungsmonat und reichen über zwölf Monate. Zusätzlich stehen 3 und 6 Monate, 2, 5, 10 und 20 Jahre, ein Kalenderjahr, freie Zeiträume und der Rentenbeginn zur Auswahl. Die Finanzprognose kann nur bestätigte, zusätzlich erwartete oder alle Ereignisse einbeziehen. Schätzungen beruhen auf den eingetragenen Zinssätzen und Wertentwicklungen.
 
 ## Konten, Sparraten und Rücklagen
+
+Unter **Vermögen → Ohne Zuordnung** kannst du einzelne Einträge oder mehrere gleichzeitig einem bestehenden Konto zuordnen. Bei wiederkehrenden Buchungen gilt die Auswahl für die gesamte Serie. Ohne Konto bleiben Einnahmen und Ausgaben im Haushaltsbuch und im Monatsbudget. Sie verändern weder vorhandene Kontostände noch das Vermögen. Das **Standard-Girokonto** unter Einstellungen wird bei neuen Einnahmen, Ausgaben und Sparraten vorausgewählt.
+
+Der Anfangsbestand umfasst alle früheren Termine. Ein Kontostandsabgleich setzt den Bankstand am Ende des gewählten Tages fest. Nachträglich zugeordnete Buchungen bis zu diesem Tag ändern diesen Stand nicht. Sparraten benötigen ein Quell- und ein Zielkonto. Bei einem Spartopf auf demselben Konto wird der Betrag dort reserviert. Freies Monatsbudget bleibt ein Planwert.
 
 Die Bankauswahl verwendet lokale Farben und neutrale Symbole. Ein Anbieter kann beliebig viele Konten haben. Bei Brokern können Verrechnungskonto, verzinstes Guthaben und Depot separat erfasst werden. Ein Wertpapierkauf verschiebt den Kaufbetrag ins Depot. Nur die Gebühren mindern das Nettovermögen. Zinsen und Renditen werden aus den eingegebenen Jahreswerten abgeleitet.
 
@@ -118,7 +122,7 @@ Die Gewinnübersicht verwendet bezahlte Vorgänge im gewählten Zeitraum. Die St
 
 ## Migration, Datenschutz und Sicherungen
 
-Version 4 übernimmt Daten und Sicherungen der Versionen 1, 2 und 3 einschließlich Szenarien, Konten und Einstellungen. Version 2 und 3 behalten ihren Buchungsstatus. Für ältere Datensätze wird der Planungsbeginn auf den 1. Januar 2027 gesetzt. Für Version 1 gilt die bisherige Fälligkeitsregel. Bereits fällige bestätigte Buchungen, Verkäufe und Kreditraten werden bis zum Migrationstag als verbucht übernommen. Spätere Fälligkeiten bleiben geplant. Frühere Buchungen ohne Konto bleiben bei mehreren Konten in „Ohne Zuordnung“. Die Migration wird vor dem Speichern geprüft und in einer IndexedDB-Transaktion durchgeführt. Scheitert die Prüfung, bleibt der ursprüngliche Datensatz erhalten.
+Version 4 übernimmt Daten und Sicherungen der Versionen 1, 2 und 3 einschließlich Szenarien, Konten und Einstellungen. Version 2 und 3 behalten ihren Buchungsstatus. Für ältere Datensätze wird der Planungsbeginn auf den 1. Januar 2027 gesetzt. Für Version 1 gilt die bisherige Fälligkeitsregel. Bereits fällige bestätigte Buchungen, Verkäufe und Kreditraten werden bis zum Migrationstag als verbucht übernommen. Spätere Fälligkeiten bleiben geplant. Frühere Buchungen ohne Konto bleiben auch bei einem einzigen Konto in „Ohne Zuordnung“. Die Migration wird vor dem Speichern geprüft und in einer IndexedDB-Transaktion durchgeführt. Scheitert die Prüfung, bleibt der ursprüngliche Datensatz erhalten.
 
 
 Die App verwendet lokale Schriftarten, Symbole und Bilder. Sie benötigt weder Backend noch Bankverbindung oder Tracking. Daten gelten pro Browserprofil und Website-Adresse. Beim Wechsel von localhost zu GitHub Pages die Daten exportieren und am neuen Ort importieren. Für die Arbeit mit einem Datenbestand möglichst nur einen Tab nutzen.

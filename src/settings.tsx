@@ -38,6 +38,29 @@ export function Settings() {
   }
   return (
     <div className="settings">
+      <Section title="Kontozuordnung">
+        <label>
+          Standard-Girokonto
+          <select
+            value={data.plan.defaultAccount}
+            onChange={(e) => update({ ...data, plan: { ...data.plan, defaultAccount: e.target.value } })}
+          >
+            <option value="">Ohne Vorauswahl</option>
+            {data.plan.assets
+              .filter((a) => a.type === 'Guthaben' && a.accountType === 'Girokonto')
+              .map((a) => (
+                <option key={a.id} value={a.id}>
+                  {a.name}
+                  {a.bank && ' · ' + a.bank}
+                </option>
+              ))}
+          </select>
+        </label>
+        <p>
+          Vorauswahl für neue Einnahmen, Ausgaben und Sparraten. Bestehende Buchungen kannst du unter Vermögen
+          zuordnen.
+        </p>
+      </Section>
       <Section title="Darstellung">
         <label>
           Planungsbeginn

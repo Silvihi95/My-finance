@@ -828,6 +828,19 @@ dialog form {
   display: grid;
   gap: 19px;
 }
+.assignmentActions {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+.assignmentActions select {
+  width: 100%;
+}
+dialog form:has(.assignmentActions) {
+  grid-template-columns: minmax(0, 1fr);
+}
 .fields {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

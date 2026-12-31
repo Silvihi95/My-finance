@@ -51,7 +51,13 @@ test('Projected balances respect three outlook modes', () => {
   data.startDate = date(1)
   data.plan.assets = [bank('Giro', 1000)]
   data.plan.payments = ['Bestätigt', 'Erwartet', 'Hypothetisch'].map((status) =>
-    payment({ type: 'Einnahme', date: date(1), interval: 'Einmalig', status }),
+    payment({
+      type: 'Einnahme',
+      account: data.plan.assets[0].id,
+      date: date(1),
+      interval: 'Einmalig',
+      status,
+    }),
   )
   for (const [mode, expected] of [
     ['Bestätigt', 1200],

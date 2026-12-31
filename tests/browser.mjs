@@ -55,7 +55,7 @@ try {
   }
   mkdirSync('test-results', { recursive: true })
   await page.goto(url)
-  const migration = await browser.newPage()
+  const migration = await browser.newPage({ ...devices['iPhone 15 Pro'], locale: 'de-DE' })
   await migration.goto(url)
   await migration.getByRole('button', { name: 'Neue Buchung' }).waitFor()
   await migration.evaluate(async () => {
@@ -117,6 +117,13 @@ try {
   })
   await migration.reload()
   await migration.getByRole('button', { name: 'Neue Buchung' }).waitFor()
+  assert.ok((await migration.locator('.heroTotal').innerText()).includes('1.500,00'))
+  await migration.getByRole('button', { name: /Ohne Zuordnung/ }).click()
+  await migration.getByText('Alte Buchung', { exact: true }).waitFor()
+  assert.ok(await migration.locator('dialog').evaluate((el) => el.scrollWidth <= el.clientWidth))
+  await migration.getByLabel('Konto zuordnen').selectOption({ label: 'Altkonto' })
+  await migration.getByRole('checkbox', { name: /Alte Buchung/ }).check()
+  await migration.getByRole('button', { name: 'Zuordnen', exact: true }).click()
   assert.ok((await migration.locator('.heroTotal').innerText()).includes('1.300,00'))
   const version = await migration.evaluate(async () => {
     const db = await new Promise((resolve) => {
@@ -223,6 +230,63 @@ try {
   assert.ok((await page.locator('.heroTotal').innerText()).includes('1.000,00'))
   await page.getByLabel('Zeitraum').selectOption('Kommende 20 Jahre')
   assert.equal(await page.locator('canvas').getAttribute('aria-valuemax'), '240')
+  await nav('Vermögen')
+  await click('Vermögenswert anlegen')
+  await field('Bezeichnung', 'Giroprobe')
+  await field('Anfangsbestand (€)', '1000')
+  await field('Stichtag', future)
+  await click('Speichern')
+  await nav('Haushaltsbuch')
+  for (const name of ['Ohne Konto A', 'Ohne Konto B']) {
+    await click('Buchung anlegen')
+    await field('Bezeichnung', name)
+    await field('Betrag (€)', '100')
+    await page.getByLabel('Wiederholung').selectOption('Einmalig')
+    await click('Speichern')
+    await page.getByText(name, { exact: true }).first().waitFor()
+  }
+  await page.getByLabel('Konto filtern').selectOption({ label: 'Ohne Zuordnung' })
+  await page.getByText('Ohne Konto A', { exact: true }).first().waitFor()
+  await nav('Einstellungen')
+  await page.getByLabel('Standard-Girokonto').selectOption({ label: 'Giroprobe' })
+  await nav('Vermögen')
+  await page.getByRole('button', { name: /Ohne Zuordnung · 2/ }).click()
+  await page.getByLabel('Alle auswählen').check()
+  assert.equal(await page.getByLabel('Konto zuordnen').locator('option:checked').innerText(), 'Giroprobe')
+  await click('2 Einträge zuordnen')
+  await page.getByRole('dialog').waitFor({ state: 'hidden' })
+  assert.equal(await page.getByRole('button', { name: /Ohne Zuordnung/ }).count(), 0)
+  assert.ok(
+    (
+      await page
+        .getByRole('button', { name: /Giroprobe/ })
+        .first()
+        .innerText()
+    ).includes('800,00'),
+  )
+  await click('Neue Buchung')
+  await click('Einnahme')
+  assert.equal(
+    await page
+      .getByRole('dialog')
+      .getByRole('combobox', { name: 'Konto', exact: true })
+      .locator('option:checked')
+      .innerText(),
+    'Giroprobe',
+  )
+  await page.keyboard.press('Escape')
+  await page.getByRole('dialog').waitFor({ state: 'hidden' })
+  await page
+    .getByRole('button', { name: /Startkonto/ })
+    .first()
+    .locator('..')
+    .getByRole('button', { name: 'Sparrate hinzufügen' })
+    .click()
+  assert.equal(await page.getByLabel('Von Konto').locator('option:checked').innerText(), 'Giroprobe')
+  assert.equal(await page.getByLabel('Zielkonto').locator('option:checked').innerText(), 'Startkonto')
+  await page.keyboard.press('Escape')
+  await page.getByRole('dialog').waitFor({ state: 'hidden' })
+  console.log('Unassigned payments, bulk assignment, default account and savings links ok')
   await nav('Einstellungen')
   page.once('dialog', (d) => d.accept())
   await click('Alle Daten zurücksetzen')
