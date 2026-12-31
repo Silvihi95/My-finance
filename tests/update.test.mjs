@@ -239,8 +239,9 @@ test('Credit financing starts with the purchase and only repayments burden the m
   assert.equal(firstRate.balances.get(account), 5000 - firstRate.credit)
   assert.equal(ledger(p).snapshot(now).debt, 0)
   expense.date = date(-1)
+  p.assets[0].date = expense.date
   expense.booked = true
-  expense.funding[0].paid = [now]
+  expense.funding[0].paid = [shift(expense.date, 1)]
   const actual = ledger(p).snapshot(now)
   assert.equal(actual.debt, firstRate.debt)
   assert.equal(actual.cash, firstRate.cash)
