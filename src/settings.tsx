@@ -39,6 +39,20 @@ export function Settings() {
   return (
     <div className="settings">
       <Section title="Darstellung">
+        <label>
+          Planungsbeginn
+          <input
+            type="date"
+            min="1900-01-01"
+            max="8999-12-31"
+            value={data.startDate}
+            onChange={(e) => {
+              const startDate = e.target.value
+              if (e.target.validity.valid && startDate)
+                update({ ...data, startDate, asOf: '', actual: false })
+            }}
+          />
+        </label>
         <label className="check">
           <input type="checkbox" checked={data.dark} onChange={() => update({ ...data, dark: !data.dark })} />
           Dunkelmodus
@@ -153,7 +167,7 @@ export function Settings() {
         <p role="status">{msg}</p>
       </Section>
       <Section title="Lokale Daten">
-        <small>MyFinance 3.0 · Datenformat {data.version}</small>
+        <small>MyFinance 2027 · Datenformat {data.version}</small>
         <p>
           Beispieldaten öffnen eine separate, temporäre Ansicht. Beim Verlassen verfallen die Änderungen an
           den Beispielen.

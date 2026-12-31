@@ -1,4 +1,4 @@
-# MyFinance 3.0
+# MyFinance 4.0 · Finanzplanung 2027
 
 MyFinance ist eine deutschsprachige Finanzplanung für den Browser. Die App verbindet Haushaltsbuch, Vermögen, Kredite, Autokauf, Sparziele, Finanzkalender, Prognosen, Szenarien und Nebengewerbe. Sie arbeitet mit Euro und speichert die Daten in IndexedDB auf dem jeweiligen Gerät.
 
@@ -30,7 +30,31 @@ Die App startet leer. Unter **Übersicht → Beispieldaten ansehen** kannst du m
 6. Unter **Szenarien** einen Plan kopieren. Für eine Gehaltsänderung bei einer wiederkehrenden Buchung unter „Betrag ändern“ den neuen Betrag und den ersten Monat angeben. Für einen Aktienverkauf ein Verkaufsdatum und den Erlös im Vermögenswert eintragen. Im Vergleich kannst du die Kennzahl wechseln und Abweichungen zur ersten ausgewählten Variante anzeigen.
 7. Unter **Einstellungen** die Mindestreserve, Kategorien, den Diagrammstil und die Anzeige einstellen. Das Augensymbol blendet Beträge in Übersichten aus. Die Anzeige blendet auch Diagrammwerte und Betragsfelder aus. Datensicherungen und CSV-Dateien enthalten die tatsächlichen Werte.
 
-## Neuerungen in Version 3.0
+## Planung ab 2027
+
+Der Standardbeginn ist der **1. Januar 2027**. Unter Einstellungen kann der Planungsbeginn geändert werden. Monats- und Jahreswahl, Berichte und Diagramme beginnen frühestens in diesem Zeitraum. Frühere Einträge bleiben in der Datenbank und in Sicherungen. Sie können weiterhin den Anfangsbestand beeinflussen.
+
+Der Kopf zeigt den tatsächlichen Tag und den Planungsbeginn. Übersicht und Vermögen teilen sich die Auswahl **Planungsstichtag**. Ohne manuelle Auswahl gilt der spätere Tag aus Planungsbeginn und heute. „Heute · Ist“ zeigt ausschließlich fällige, verbuchte Bewegungen sowie bereits eröffnete Konten. Ein zukünftiger Stichtag zeigt die Schätzung bis zum gewählten Tag einschließlich der hinterlegten Anfangsbestände. Die Monatswerte reichen bis zum Monatsende. Ein zukünftiger Anfangsbestand zählt erst ab seinem Datum.
+
+Die Diagramme beginnen standardmäßig im Planungsmonat und reichen über zwölf Monate. Zusätzlich stehen 3 und 6 Monate, 2, 5, 10 und 20 Jahre, ein Kalenderjahr, freie Zeiträume und der Rentenbeginn zur Auswahl. Die Finanzprognose kann nur bestätigte, zusätzlich erwartete oder alle Ereignisse einbeziehen. Schätzungen beruhen auf den eingetragenen Zinssätzen und Wertentwicklungen.
+
+## Konten, Sparraten und Rücklagen
+
+Die Bankauswahl verwendet lokale Farben und neutrale Symbole. Ein Anbieter kann beliebig viele Konten haben. Bei Brokern können Verrechnungskonto, verzinstes Guthaben und Depot separat erfasst werden. Ein Wertpapierkauf verschiebt den Kaufbetrag ins Depot. Nur die Gebühren mindern das Nettovermögen. Zinsen und Renditen werden aus den eingegebenen Jahreswerten abgeleitet.
+
+Einzelne Sparraten haben eigene Fälligkeiten, Zielkonten, Enddaten und Änderungen. Eine Rate von null pausiert die Zahlung. Für Sonderzahlungen lassen sich mehrere prozentuale Anteile hinterlegen. Der unverteilte Anteil bleibt beim Eingangskonto. Die Übersicht zeigt die Aufteilung nach Konten und Banken. Interne Umbuchungen ohne Sparzuweisung verändern das Monatsbudget nicht.
+
+Für eine jährliche Rücklage einen Spartopf mit automatischer Rate, Beginn, Fälligkeit, Zielbetrag und Konto anlegen. „Jährlich wiederholen“ ermöglicht weitere Zyklen. Bei einer Rechnung den zugehörigen Spartopf auswählen. Der Betrag wird als Ausgabe erfasst und mindert Guthaben und Topf. Der gedeckte Anteil wird im verfügbaren Budget gutgeschrieben. Ein ungedeckter Rest belastet den Monat. Übersteigt die Summe der Töpfe den Kontostand, erscheint ein Hinweis.
+
+## Finanzierung und Planung
+
+Kredite können eine jährliche Sondertilgungsgrenze und eine Ablösegebühr enthalten. Die Grenze gilt pro Kalenderjahr für Teiltilgungen. Eine vollständige Ablösung kann separat geplant werden. Die freigewordene Rate kann ab dem Folgemonat prozentual auf Sparkonten verteilt werden. Der Tilgungsplan zeigt die Zinsersparnis gegenüber dem Verlauf ohne Sondertilgungen.
+
+Für Fahrzeuge können zusätzliche Kosten mit Fälligkeit, bestehende Restschulden und Sondertilgungen erfasst werden. Die wirtschaftlichen Gesamtkosten berücksichtigen Wertverlust, Zinsen, Gebühren und Unterhalt. Der Zahlungsabfluss erfasst stattdessen Eigenkapital und Kreditraten sowie laufende und einmalige Kosten. Die Schätzung zeigt 1, 2, 3, 5 und 10 Jahre.
+
+Bei Anschaffungen lässt sich das Eigenkapital auf mehrere Konten verteilen und eine Schlussrate hinterlegen. Der frühestmögliche Kaufmonat ist eine Schätzung über zehn Jahre anhand der selbst gewählten Bedingungen. Bei Meilensteinen kann ein Konto oder Spartopf als Ziel dienen. Szenarien zeigen Einzelkonten und Spartöpfe. Ein Geschäftskonto kann im Nebengewerbe als Voreinstellung ausgewählt werden. Die Berichte bieten Bankaufteilung und eine Zwölfmonatsprognose.
+
+## Funktionen aus Version 3.0
 
 - **Übersicht** bündelt Konten, Rücklagen, Ziele, Sonderzahlungen und interaktive Diagramme. Unter „Dashboard anpassen“ lassen sich Bereiche ausblenden und verschieben. Die Einstellung wird lokal gespeichert. Durchgezogene Linien zeigen historische Werte, gestrichelte Linien Schätzungen. Fehlende Kontostände vor dem ersten Stichtag bleiben leer. Das Diagramm reagiert auf Berührung, Maus und Pfeiltasten.
 - **Haushaltsbuch** startet im aktuellen Monat. Die Pfeile wechseln direkt den Monat. Der Monatsname öffnet die Auswahl. „Dieser Monat“ springt zurück. Das Plus-Menü bietet Einnahme, Ausgabe, Sparrate und Umbuchung. Bei einer Serie lässt sich ein einzelner Termin verbuchen oder verschieben. Eine Ausnahme ersetzt die ursprüngliche Fälligkeit.
@@ -46,7 +70,7 @@ Die App startet leer. Unter **Übersicht → Beispieldaten ansehen** kannst du m
 
 ### Haushaltsbuch und Vermögen
 
-- Das Monatsbudget teilt wiederkehrende Beträge durch die Anzahl der Monate im Intervall. Einmalige Beträge zählen im Fälligkeitsmonat. Der Zahlungssaldo verwendet die tatsächlichen Fälligkeiten. Ein Termin am 31. fällt in kürzeren Monaten auf den letzten Tag.
+- Das Monatsbudget teilt wiederkehrende Beträge durch die Anzahl der Monate im Intervall. Verträge unterstützen auch individuelle Abstände von 1 bis 120 Monaten. Einmalige Beträge zählen im Fälligkeitsmonat. Der Zahlungssaldo verwendet die tatsächlichen Fälligkeiten. Ein Termin am 31. fällt in kürzeren Monaten auf den letzten Tag.
 - Frei verfügbar ist das Einkommen abzüglich Fixkosten, variabler Ausgaben und Sparrate. Die Sparrate umfasst Spartöpfe, zusätzliche Rücklagen und die Steuerrücklage des Nebengewerbes. Interne Umbuchungen ändern weder Einkommen noch Vermögen.
 - Der Status beschreibt, wie sicher eine Zahlung ist. Das Guthaben ändert sich erst bei „Als erfolgt verbuchen“ für einen bestätigten, fälligen Termin. Wiederkehrende Zahlungen im Kalender einzeln verbuchen. Für Kredite „Bis hier verbuchen“ wählen. Bezahlte Geschäftsvorgänge fließen automatisch ein. Die Prognose enthält auch erwartete, geschätzte und hypothetische Buchungen.
 - Gesamtvermögen umfasst Guthaben, Anlagen, Fahrzeuge und aktuelle Vertragswerte der Altersvorsorge. Nettovermögen zieht die Restschulden ab. Das verfügbare Guthaben zieht zweckgebundene Spartöpfe ab. Der Notgroschen ist frei verfügbar.
@@ -86,7 +110,7 @@ Ein fester Restwert wird im Fahrzeugvergleich linear auf die Haltedauer verteilt
 
 ### Prognose und Nebengewerbe
 
-Die Prognose beginnt im laufenden Monat und reicht bis zu 1.440 Monate. Alternativ direkt bis zum Rentenbeginn oder zum eingestellten Zielalter planen. Sie ergänzt das heutige Guthaben um die noch fälligen Zahlungen. Die Werte am Monatsende berücksichtigen Verkaufserlöse, auslaufende Verpflichtungen, Kreditaufnahmen und Änderungen der Sparraten. Die Rücklagen beginnen mit dem aktuellen Stand der Spartöpfe und wachsen bei manuellen Topfraten ab dem nächsten Monat. Automatische Rücklagen starten im laufenden Monat. Die Zieltermine gehen von monatlichen Einzahlungen aus. Spartopfstände starten beim eingegebenen Betrag. Verbuchte, dem Topf zugewiesene Einnahmen erhöhen diesen Stand. Monatliche Sparraten sind Planwerte. Bei einem verknüpften Konto wird die zweckgebundene Summe vom frei verfügbaren Guthaben abgezogen.
+Die Prognose beginnt im gewählten Planungsmonat und reicht bis zu 1.440 Monate. Alternativ direkt bis zum Rentenbeginn oder zum eingestellten Zielalter planen. Sie ergänzt das heutige Guthaben um die noch fälligen Zahlungen. Die Werte am Monatsende berücksichtigen Verkaufserlöse, auslaufende Verpflichtungen, Kreditaufnahmen und Änderungen der Sparraten. Die Rücklagen beginnen mit dem aktuellen Stand der Spartöpfe und wachsen bei manuellen Topfraten ab dem nächsten Monat. Automatische Rücklagen starten im laufenden Monat. Die Zieltermine gehen von monatlichen Einzahlungen aus. Spartopfstände starten beim eingegebenen Betrag. Verbuchte, dem Topf zugewiesene Einnahmen erhöhen diesen Stand. Monatliche Sparraten sind Planwerte. Bei einem verknüpften Konto wird die zweckgebundene Summe vom frei verfügbaren Guthaben abgezogen.
 
 Die Wertentwicklung von Anlagen wird mit dem eingegebenen Jahresfaktor auf Monatsbasis fortgeschrieben. Alle zukünftigen Werte sind Annahmen. Szenarien besitzen unabhängige Kopien ihrer Ausgangsdaten. Spätere Änderungen am aktuellen Plan werden nicht automatisch übernommen.
 
@@ -94,7 +118,7 @@ Die Gewinnübersicht verwendet bezahlte Vorgänge im gewählten Zeitraum. Die St
 
 ## Migration, Datenschutz und Sicherungen
 
-Version 3 übernimmt Daten und Sicherungen der Versionen 1 und 2 einschließlich Szenarien, Konten und Einstellungen. Version 2 behält ihren Buchungsstatus. Für Version 1 gilt die bisherige Fälligkeitsregel. Bereits fällige bestätigte Buchungen, Verkäufe und Kreditraten werden bis zum Migrationstag als verbucht übernommen. Spätere Fälligkeiten bleiben geplant. Frühere Buchungen ohne Konto bleiben bei mehreren Konten in „Ohne Zuordnung“. Die Migration wird vor dem Speichern geprüft und in einer IndexedDB-Transaktion durchgeführt. Scheitert die Prüfung, bleibt der ursprüngliche Datensatz erhalten.
+Version 4 übernimmt Daten und Sicherungen der Versionen 1, 2 und 3 einschließlich Szenarien, Konten und Einstellungen. Version 2 und 3 behalten ihren Buchungsstatus. Für ältere Datensätze wird der Planungsbeginn auf den 1. Januar 2027 gesetzt. Für Version 1 gilt die bisherige Fälligkeitsregel. Bereits fällige bestätigte Buchungen, Verkäufe und Kreditraten werden bis zum Migrationstag als verbucht übernommen. Spätere Fälligkeiten bleiben geplant. Frühere Buchungen ohne Konto bleiben bei mehreren Konten in „Ohne Zuordnung“. Die Migration wird vor dem Speichern geprüft und in einer IndexedDB-Transaktion durchgeführt. Scheitert die Prüfung, bleibt der ursprüngliche Datensatz erhalten.
 
 
 Die App verwendet lokale Schriftarten, Symbole und Bilder. Sie benötigt weder Backend noch Bankverbindung oder Tracking. Daten gelten pro Browserprofil und Website-Adresse. Beim Wechsel von localhost zu GitHub Pages die Daten exportieren und am neuen Ort importieren. Für die Arbeit mit einem Datenbestand möglichst nur einen Tab nutzen.

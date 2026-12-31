@@ -14,11 +14,13 @@ import {
   type Car,
   month,
   shift,
-  today,
+  planningDay,
+  planMonth,
 } from './model.ts'
 
 export type Entry = Loan | Asset | Payment | Job | Pot | Car | Retirement | Goal | Purchase
-export type Kind = keyof Omit<Plan, 'tax' | 'profile' | 'budgets' | 'closed'> | 'cars' | 'purchases'
+export type Kind =
+  keyof Omit<Plan, 'tax' | 'profile' | 'budgets' | 'closed' | 'businessAccount'> | 'cars' | 'purchases'
 export type Editor = { kind: Kind; item: Entry; scenario?: string; occurrence?: string }
 export const titles = {
   goals: 'Meilensteine',
@@ -178,10 +180,12 @@ export function Pager({
   set: (m: string) => void
   year?: boolean
 }) {
+  const { data } = useApp()
+  const min = year ? data.startDate.slice(0, 4) : month(data.startDate)
   const [picker, open] = useState(false)
   const [draft, change] = useState(period)
   const move = (d: number) => set(year ? String(Number(period) + d) : month(shift(period + '-01', d)))
-  const current = year ? today().slice(0, 4) : month(today())
+  const current = year ? planningDay(data).slice(0, 4) : planMonth(data)
   const months = Array.from({ length: 12 }, (_, i) => String(i + 1).padStart(2, '0'))
   return (
     <div className="pager">
@@ -189,7 +193,7 @@ export function Pager({
         type="button"
         className="icon"
         aria-label="Zurück"
-        disabled={period <= (year ? '1900' : '1900-01')}
+        disabled={period <= min}
         onClick={() => move(-1)}
       >
         <ChevronLeft />
@@ -223,7 +227,7 @@ export function Pager({
           <form
             onSubmit={(e) => {
               e.preventDefault()
-              set(draft)
+              set(draft < min ? min : draft)
               open(false)
             }}
           >
@@ -231,7 +235,7 @@ export function Pager({
               Jahr
               <input
                 type="number"
-                min="1900"
+                min={data.startDate.slice(0, 4)}
                 max="8999"
                 required
                 value={draft.split('-')[0]}
@@ -244,6 +248,7 @@ export function Pager({
                   <button
                     type="button"
                     key={m}
+                    disabled={draft.split('-')[0] + '-' + m < min}
                     aria-pressed={draft.endsWith('-' + m)}
                     onClick={() => change(draft.split('-')[0] + '-' + m)}
                   >
@@ -287,13 +292,20 @@ export function Select({
   )
 }
 export function PeriodSwitch({ period, set }: { period: string; set: (p: string) => void }) {
+  const { data } = useApp()
   const year = period.length === 4
   return (
     <div className="tools">
       <Select
         value={year ? 'Jahr' : 'Monat'}
         options={['Monat', 'Jahr']}
-        set={(v) => set(v === 'Jahr' ? period.slice(0, 4) : period + '-' + today().slice(5, 7))}
+        set={(v) =>
+          set(
+            v === 'Jahr'
+              ? period.slice(0, 4)
+              : [period + '-' + planMonth(data).slice(5, 7), month(data.startDate)].sort()[1],
+          )
+        }
         label="Ansicht"
       />
       <Pager period={period} set={set} year={year} />
@@ -327,7 +339,7 @@ export function Chart({
   const grid = [1, 2, 2.5, 5, 10].find((x) => x * step >= (max - min) / 4)! * step
   const start = Math.floor(min / grid) * grid,
     finish = Math.ceil(max / grid) * grid
-  const pad = data.private ? 10 : 58
+  const pad = data.private ? 22 : 66
   useEffect(() => {
     const canvas = ref.current!
     const draw = () => {
@@ -352,21 +364,19 @@ export function Chart({
         c.stroke()
         if (!data.private)
           c.fillText(
-            Math.abs(v) >= 1000 ? Number((v / 1000).toFixed(2)) + 'k' : String(Number(v.toFixed(2))),
+            (Math.abs(v) >= 1000
+              ? (v / 1000).toLocaleString('de-DE', { maximumFractionDigits: 1 }) + 'k'
+              : Number(v.toFixed(2)).toLocaleString('de-DE')) + ' €',
             0,
             y(v) + 4,
           )
       }
       c.setLineDash([])
       c.textAlign = 'center'
-      const count = Math.min(dates.length, Math.max(2, Math.floor((w - pad) / 68)))
+      const count = Math.min(dates.length, Math.max(2, Math.floor((w - pad) / 75)))
       for (let i = 0; i < count; i++) {
         const j = Math.round((i * (dates.length - 1)) / Math.max(count - 1, 1))
-        c.fillText(
-          dateLabel(dates[j], dates.length > 12 ? { month: 'short', year: '2-digit' } : { month: 'short' }),
-          x(j),
-          h - 6,
-        )
+        c.fillText(dateLabel(dates[j], { month: 'short', year: '2-digit' }), x(j), h - 6)
       }
       for (const s of visible) {
         const color = colors[series.indexOf(s) % colors.length]

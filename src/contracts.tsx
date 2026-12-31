@@ -1,9 +1,10 @@
+import { planningDay } from './model.ts'
 import { useState } from 'react'
-import { month, shift, today, sum, frequency, intervals, newPayment, type Payment } from './model.ts'
+import { month, shift, today, sum, paymentInterval, newPayment, type Payment } from './model.ts'
 import { occurrence, paymentAmount } from './finance.ts'
 import { useApp, Section, Metrics, Row, Add, more, dateLabel, Empty } from './ui.tsx'
 
-export function notice(p: Payment) {
+export function notice(p: Payment, now = today()) {
   if (!p.contract || !p.end) return ''
   const deadline = (endDate: string) => {
     const end = new Date(endDate + 'T12:00:00Z')
@@ -11,15 +12,13 @@ export function notice(p: Payment) {
     return end.toISOString().slice(0, 10)
   }
   if (!p.contract.renew) return deadline(p.end)
-  const now = today()
   let offset = 0
   while (deadline(shift(p.end, offset)) < now) offset += p.contract.extension
   return deadline(shift(p.end, offset))
 }
-export function nextDue(p: Payment) {
-  const now = today()
+export function nextDue(p: Payment, now = today()) {
   const start = p.date > now ? p.date : now
-  const step = frequency[intervals.indexOf(p.interval)]
+  const step = paymentInterval(p)
   for (let i = 0; i < step * (p.skipped.length + 2); i++) {
     const date = occurrence(p, month(shift(start, i)))
     if (date && date >= now) return date
@@ -34,10 +33,10 @@ export function Contracts() {
   const unlinked = plan.payments.filter(
     (p) => p.type === 'Ausgabe' && p.interval !== 'Einmalig' && !p.contract,
   )
-  const now = today()
+  const now = planningDay(data)
   const total = sum(
     list.filter((p) => p.date <= now && (!p.end || p.end >= now || p.contract?.renew)),
-    (p) => paymentAmount(p, month(now)) / frequency[intervals.indexOf(p.interval)],
+    (p) => paymentAmount(p, month(now)) / paymentInterval(p),
   )
   const annual = sum(list, (p) =>
     sum(
@@ -60,6 +59,7 @@ export function Contracts() {
             kind="payments"
             item={{
               ...newPayment(),
+              date: now,
               contract: { start: now, notice: 30, renew: false, notes: '', extension: 12 },
             }}
           />
@@ -101,8 +101,8 @@ export function Contracts() {
           </div>
         )}
         {list.map((p) => {
-          const next = nextDue(p),
-            deadline = notice(p)
+          const next = nextDue(p, now),
+            deadline = notice(p, now)
           return (
             <div key={p.id}>
               <Row

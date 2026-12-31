@@ -1199,7 +1199,7 @@ dialog .sectionHead h3 {
   margin-bottom: 12px;
 }
 .overview .stats {
-  grid-template-columns: repeat(6, minmax(0, 1fr));
+  grid-template-columns: repeat(7, minmax(0, 1fr));
   gap: 12px;
 }
 .overview .stat {
@@ -1365,7 +1365,7 @@ textarea {
 }
 @media (max-width: 1250px) {
   .overview .stats {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(4, minmax(0, 1fr));
   }
   .overview .stat strong {
     font-size: 21px;
@@ -1504,5 +1504,32 @@ textarea {
     background:
       linear-gradient(90deg, #122739 0%, #122739c2 35%, transparent 85%),
       linear-gradient(0deg, #122739 0%, #12273979 35%, transparent 65%);
+  }
+}
+
+.overview .stat {
+  padding: 14px 12px;
+}
+.overview .stat strong {
+  font-size: clamp(16px, 1.35vw, 22px);
+}
+.valuation {
+  align-items: center;
+  gap: 14px;
+}
+.valuation label {
+  flex-direction: row;
+  align-items: center;
+}
+@media (max-width: 700px) {
+  .valuation label {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .valuation small {
+    width: 100%;
+  }
+  .overview .stat strong {
+    font-size: 18px;
   }
 }

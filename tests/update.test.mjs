@@ -260,7 +260,7 @@ test('Migration von Version 2 und Verschlüsselung erhalten Szenarien und UI-Ein
   delete v2.dashboard
   delete v2.hidden
   const migrated = validate(v2)
-  assert.equal(migrated.version, 3)
+  assert.equal(migrated.version, 4)
   assert.equal(migrated.plan.assets[1].purpose, 'Freie Ersparnisse')
   assert.equal(migrated.scenarios[0].payments[0].amount, 55)
   assert.equal(migrated.dark, true)

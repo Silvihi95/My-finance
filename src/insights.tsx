@@ -1,8 +1,9 @@
+import { planningDay } from './model.ts'
 import { useState, useMemo } from 'react'
 import { month, shift, today, index, type Plan } from './model.ts'
-import { ledger, monthRows } from './finance.ts'
+import { ledger, monthRows, outlookPlan } from './finance.ts'
 import { monthsToAge } from './retirement.ts'
-import { Chart, Section, Select, Money, useApp } from './ui.tsx'
+import { Chart, Section, Pager, periodLabel, Select, Money, useApp } from './ui.tsx'
 
 const palette = ['#578977', '#b98939', '#a9556b', '#55768e', '#86779e', '#ab734a', '#81a9ad']
 export function Ring({ items }: { items: [string, number][] }) {
@@ -56,7 +57,8 @@ export function BudgetRing({ plan, m }: { plan: Plan; m: string }) {
   const items: [string, number][] =
     mode === 'Budget'
       ? [
-          ['Fixkosten', b.fixed],
+          ['Fixkosten', b.fixed - b.credit],
+          ['Kreditraten', b.credit],
           ['Variabel', b.variable],
           ['Sparrate', b.saving],
           ['Frei', b.free],
@@ -74,18 +76,23 @@ export function BudgetRing({ plan, m }: { plan: Plan; m: string }) {
   )
 }
 const ranges = [
-  'Aktueller Monat',
-  '3 Monate',
-  '6 Monate',
-  '1 Jahr',
-  '5 Jahre',
-  '10 Jahre',
+  'Kommende 3 Monate',
+  'Kommende 6 Monate',
+  'Kommende 12 Monate',
+  'Kommende 2 Jahre',
+  'Kommende 5 Jahre',
+  'Kommende 10 Jahre',
+  'Kommende 20 Jahre',
+  'Kalenderjahr',
   'Individuell',
   'Bis Rentenbeginn',
 ]
 const seriesNames = [
   'Ersparnisse',
   'Vermögen',
+  'Frei verfügbare Rücklagen',
+  'Zweckgebundene Rücklagen',
+  'Alle Sparkonten',
   'Kontostand',
   'Einnahmen und Ausgaben',
   'Sparraten',
@@ -93,35 +100,41 @@ const seriesNames = [
   'Altersvorsorge',
 ]
 export function Trends({ plan, account }: { plan: Plan; account?: string }) {
-  const now = today()
-  const [range, setRange] = useState('1 Jahr')
+  const { data } = useApp()
+  const now = planningDay(data)
+  const [year, setYear] = useState(now.slice(0, 4))
+  const [range, setRange] = useState('Kommende 12 Monate')
   const [series, setSeries] = useState(account ? 'Kontostand' : 'Vermögen')
-  const [chosen, setAccount] = useState(account || plan.assets.find((a) => a.type === 'Guthaben')?.id || '')
-  const [from, setFrom] = useState(month(shift(now, -6)))
-  const [to, setTo] = useState(month(shift(now, 6)))
-  const count = [1, 3, 6, 12, 60, 120][ranges.indexOf(range)] || 1
+  const [chosen, setAccount] = useState(account || '')
+  const [from, setFrom] = useState(month(now))
+  const [to, setTo] = useState(month(shift(now, 11)))
+  const count = [3, 6, 12, 24, 60, 120, 240, 12][ranges.indexOf(range)] || 1
   const first =
     range === 'Individuell'
       ? from
       : range === 'Bis Rentenbeginn'
         ? month(now)
-        : month(shift(now, -Math.floor(count / 2)))
+        : range === 'Kalenderjahr'
+          ? [year + '-01', month(data.startDate)].sort()[1]
+          : month(now)
   const last =
     range === 'Individuell'
       ? to
       : range === 'Bis Rentenbeginn'
-        ? month(shift(now, monthsToAge(plan) - 1))
-        : month(shift(first, count - 1))
+        ? month(shift(now, Math.max(0, monthsToAge(plan) - 1 - index(now) + index(today()))))
+        : range === 'Kalenderjahr'
+          ? year + '-12'
+          : month(shift(first, count - 1))
   const length = index(last) - index(first) + 1
   const rows = useMemo(
     () =>
-      length > 0 && length <= 1440 && index(last) - index(now) < 1440
+      first >= month(data.startDate) && length > 0 && length <= 1440 && index(last) - index(now) < 1440
         ? monthRows(
-            plan,
+            outlookPlan(plan, data.outlook),
             Array.from({ length }, (_, i) => month(shift(first, i))),
           )
         : [],
-    [plan, first, last, length],
+    [plan, first, last, length, data.outlook],
   )
   const names =
     series === 'Vermögen'
@@ -148,8 +161,18 @@ export function Trends({ plan, account }: { plan: Plan; account?: string }) {
           return r.debt
         case 'Altersvorsorge':
           return r.pensionCapital
+        case 'Frei verfügbare Rücklagen':
+          return r.freeSavings
+        case 'Zweckgebundene Rücklagen':
+          return r.bound
+        case 'Alle Sparkonten':
+          return plan.assets
+            .filter(
+              (a) => a.type === 'Guthaben' && ['Freie Ersparnisse', 'Zweckgebunden'].includes(a.purpose),
+            )
+            .reduce((v, a) => v + (r.balances.get(a.id) ?? 0), 0)
         case 'Kontostand':
-          return r.balances.get(chosen) ?? 0
+          return chosen ? (r.balances.get(chosen) ?? r.assetBalances.get(chosen) ?? 0) : r.cash
         default:
           return r.savings
       }
@@ -158,7 +181,7 @@ export function Trends({ plan, account }: { plan: Plan; account?: string }) {
   const known = rows.map(
     (r) =>
       r.known &&
-      (series !== 'Kontostand' || r.balances.has(chosen)) &&
+      (series !== 'Kontostand' || !chosen || r.balances.has(chosen) || r.assetBalances.has(chosen)) &&
       (series !== 'Altersvorsorge' || r.estimated),
   )
   return (
@@ -170,8 +193,9 @@ export function Trends({ plan, account }: { plan: Plan; account?: string }) {
         <Select label="Zeitraum" value={range} set={setRange} options={ranges} />
         {series === 'Kontostand' && (
           <select aria-label="Diagrammkonto" value={chosen} onChange={(e) => setAccount(e.target.value)}>
+            <option value="">Alle Konten</option>
             {plan.assets
-              .filter((a) => a.type === 'Guthaben')
+              .filter((a) => ['Guthaben', 'Aktien', 'Wertpapierdepot'].includes(a.type))
               .map((a) => (
                 <option key={a.id} value={a.id}>
                   {a.name}
@@ -179,15 +203,26 @@ export function Trends({ plan, account }: { plan: Plan; account?: string }) {
               ))}
           </select>
         )}
+        {range === 'Kalenderjahr' && <Pager period={year} year set={setYear} />}
         {range === 'Individuell' && (
           <>
             <label>
               Von
-              <input type="month" value={from} onChange={(e) => e.target.value && setFrom(e.target.value)} />
+              <input
+                type="month"
+                min={month(data.startDate)}
+                value={from}
+                onChange={(e) => e.target.value && setFrom(e.target.value)}
+              />
             </label>
             <label>
               Bis
-              <input type="month" value={to} onChange={(e) => e.target.value && setTo(e.target.value)} />
+              <input
+                type="month"
+                min={month(data.startDate)}
+                value={to}
+                onChange={(e) => e.target.value && setTo(e.target.value)}
+              />
             </label>
           </>
         )}
@@ -201,7 +236,7 @@ export function Trends({ plan, account }: { plan: Plan; account?: string }) {
             known={known}
           />
           <small>
-            Durchgezogen · Ist　– – Schätzung{' '}
+            {periodLabel(first)} – {periodLabel(last)} · Durchgezogen · Ist　– – Schätzung{' '}
             {known.includes(false) && ' · Historische Daten fehlen teilweise'}
           </small>
         </>

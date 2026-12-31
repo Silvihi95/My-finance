@@ -1,23 +1,29 @@
+import { planningDay } from './model.ts'
 import { useMemo } from 'react'
-import { newGoal, newPurchase, id, type Purchase, today } from './model.ts'
-import { forecast } from './finance.ts'
+import { newGoal, newPurchase, id, type Purchase } from './model.ts'
+import { planForecast } from './finance.ts'
 import { goalProgress, purchaseCheck } from './targets.ts'
 import { Section, Add, Row, Money, Metrics, dateLabel, useApp, Empty } from './ui.tsx'
 
 export function Milestones({ compact = false }: { compact?: boolean }) {
   const { data, edit } = useApp()
   const plan = data.plan
-  const rows = useMemo(() => (plan.goals.length ? forecast(plan, 120) : []), [plan])
+  const rows = useMemo(
+    () => (plan.goals.length ? planForecast(data, 120) : []),
+    [plan, data.startDate, data.asOf, data.outlook],
+  )
   return (
     <Section title="Meilensteine" tools={<Add kind="goals" item={newGoal()} />}>
       {plan.goals.slice(0, compact ? 3 : undefined).map((g) => {
-        const result = goalProgress(plan, g, rows)
+        const result = goalProgress(plan, g, rows, data)
         return (
           <button className="goal" key={g.id} onClick={() => edit({ kind: 'goals', item: g })}>
             <span className="grow">
               <b>{g.name}</b>
               <small>
                 {g.type} ·{' '}
+                {plan.assets.find((a) => a.id === g.account)?.name ||
+                  plan.pots.find((p) => p.id === g.pot)?.name}{' '}
                 {g.type === 'Studienende' ? (
                   result.current + ' offene Verpflichtungen'
                 ) : (
@@ -34,7 +40,7 @@ export function Milestones({ compact = false }: { compact?: boolean }) {
             </span>
             <b>{result.percent} %</b>
             <small className="wide">
-              {result.reached === today()
+              {result.reached === planningDay(data)
                 ? 'Erreicht'
                 : result.reached
                   ? 'Geschätzt ' + dateLabel(result.reached)
@@ -67,16 +73,16 @@ function PurchaseDetails({ item: p }: { item: Purchase }) {
   const { data, update, selectScenario, go } = useApp()
   const result = useMemo(() => {
     try {
-      return purchaseCheck(data.plan, p)
+      return purchaseCheck(data.plan, p, data)
     } catch {
       return null
     }
-  }, [data.plan, p])
+  }, [data.plan, p, data.asOf, data.startDate, data.outlook])
   if (!result)
     return (
       <p role="alert">Die eingegebene Rate deckt die Kreditkosten nicht. Bitte passe die Finanzierung an.</p>
     )
-  const { after, next, base, last, rate, possible, first, scenario, goalImpact } = result
+  const { after, next, base, last, rate, possible, first, scenario, goalImpact, recovery } = result
   return (
     <>
       <p className="notice">
@@ -87,6 +93,9 @@ function PurchaseDetails({ item: p }: { item: Purchase }) {
         Eigenkapital {p.capital <= base.available ? 'verfügbar' : 'fehlt'} · Mindestnotgroschen{' '}
         {base.emergency >= p.reserve ? 'erreicht' : 'unterschritten'} · Freies Budget im Folgemonat{' '}
         {next.free >= p.free ? 'ausreichend' : 'zu niedrig'}
+      </p>
+      <p>
+        Notgroschen wieder erreicht · {recovery ? dateLabel(recovery) : 'Im Prognosezeitraum nicht erreicht'}
       </p>
       <Metrics
         items={[
@@ -102,7 +111,12 @@ function PurchaseDetails({ item: p }: { item: Purchase }) {
       {data.plan.assets
         .filter((a) => a.type === 'Guthaben')
         .map((a) => (
-          <Row key={a.id} title={a.name} detail="Nach Kauf" amount={after.balances.get(a.id) ?? 0} />
+          <Row
+            key={a.id}
+            title={a.name}
+            detail={'Nach Kauf · ' + (a.bank || a.accountType)}
+            amount={after.balances.get(a.id) ?? 0}
+          />
         ))}
       {goalImpact.map(({ g, before, after }) => (
         <p key={g.id}>
@@ -126,7 +140,7 @@ export function Purchases() {
   return (
     <>
       <div className="tools">
-        <Add kind="purchases" item={newPurchase()} />
+        <Add kind="purchases" item={{ ...newPurchase(), date: planningDay(data) }} />
         <button onClick={() => go('Autokauf')}>Zum Autokauf</button>
       </div>
       <p>

@@ -1,3 +1,4 @@
+import { planningDay, bankColors, type Purchase } from './model.ts'
 import { useState, type ReactNode } from 'react'
 import { Plus, Trash2, X } from 'lucide-react'
 import {
@@ -73,6 +74,7 @@ export function EditorDialog({ editor, close }: { editor: Editor; close: () => v
   }
   const [draft, set] = useState<Entry>(() => {
     if (occurrence) return singleEntry(occurrence)
+    if (!exists && 'date' in item && item.date < data.startDate) return { ...item, date: planningDay(data) }
     if (kind === 'payments') {
       const payment = item as Payment
       return { ...payment, booked: payment.interval === 'Einmalig' && isBooked(payment, payment.date) }
@@ -137,7 +139,7 @@ export function EditorDialog({ editor, close }: { editor: Editor; close: () => v
       checkLinks(copy)
       if (
         !scenario &&
-        [...next.cars, ...next.purchases].some(
+        [...next.cars, ...next.purchases, ...next.purchases.flatMap((x) => x.sources)].some(
           (c) => c.account && !copy.assets.some((a) => a.id === c.account && a.type === 'Guthaben'),
         )
       )
@@ -162,6 +164,8 @@ export function EditorDialog({ editor, close }: { editor: Editor; close: () => v
         if (key === 'type' || key === 'allocation') p.destination = ''
         if (key === 'type') {
           p.pot = ''
+          p.shares = []
+          p.fee = 0
           p.contract = undefined
           p.planned = undefined
           if (p.type === 'Ausgabe') p.fixed = true
@@ -266,8 +270,65 @@ export function EditorDialog({ editor, close }: { editor: Editor; close: () => v
     c = draft as Car,
     a = draft as Asset,
     j = draft as Job,
-    s = draft as Pot
+    s = draft as Pot,
+    buy = draft as Purchase
   const accounts = plan.assets.filter((a) => a.type === 'Guthaben')
+  function allocations(list: Payment['shares'], setList: (list: Payment['shares']) => void, title: string) {
+    return (
+      <div className="wide fields extra">
+        <div className="wide sectionHead">
+          <h3>{title}</h3>
+          <button
+            type="button"
+            onClick={() =>
+              setList([...list, { account: '', percent: 100 - list.reduce((v, s) => v + s.percent, 0) }])
+            }
+          >
+            <Plus />
+            Konto hinzufügen
+          </button>
+        </div>
+        {list.map((part, i) => (
+          <div className="wide fields" key={i}>
+            <label>
+              Zielkonto
+              <select
+                required
+                value={part.account}
+                onChange={(e) =>
+                  setList(list.map((s, k) => (i === k ? { ...s, account: e.target.value } : s)))
+                }
+              >
+                <option value="">Wählen</option>
+                {accounts.map((a) => (
+                  <option key={a.id} value={a.id}>
+                    {a.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              Anteil (%)
+              <input
+                type="number"
+                step=".01"
+                min=".01"
+                max="100"
+                required
+                value={part.percent}
+                onChange={(e) =>
+                  setList(list.map((s, k) => (i === k ? { ...s, percent: +e.target.value } : s)))
+                }
+              />
+            </label>
+            <button type="button" onClick={() => setList(list.filter((_, k) => k !== i))}>
+              Entfernen
+            </button>
+          </div>
+        ))}
+      </div>
+    )
+  }
   function link(
     key: 'account' | 'destination' | 'pot',
     label: string,
@@ -278,7 +339,21 @@ export function EditorDialog({ editor, close }: { editor: Editor; close: () => v
     return (
       <label>
         {label}
-        <select required={required} value={value} onChange={(e) => set({ ...draft, [key]: e.target.value })}>
+        <select
+          required={required}
+          value={value}
+          onChange={(e) =>
+            set({
+              ...draft,
+              [key]: e.target.value,
+              ...(kind === 'goals' && key === 'pot'
+                ? { account: '' }
+                : kind === 'goals' && key === 'account'
+                  ? { pot: '' }
+                  : {}),
+            })
+          }
+        >
           <option value="">{required ? 'Bitte wählen' : 'Ohne Zuordnung'}</option>
           {options.map((o) => (
             <option key={o.id} value={o.id}>
@@ -303,7 +378,7 @@ export function EditorDialog({ editor, close }: { editor: Editor; close: () => v
   if (kind === 'cars' && car.safeParse(c).success)
     preview = (
       <p>
-        Gesamtkosten für {c.years} Jahre <Money value={carCosts(c).total} />
+        Gesamtkosten für {c.years} Jahre <Money value={carCosts(c, c.years, planningDay(data)).total} />
       </p>
     )
   return (
@@ -346,7 +421,14 @@ export function EditorDialog({ editor, close }: { editor: Editor; close: () => v
                 </p>
               ) : (
                 <>
-                  {field('type', 'Art', ['Ausgabe', 'Einnahme', 'Rücklage', 'Umbuchung', 'Entnahme'])}
+                  {field('type', 'Art', [
+                    'Ausgabe',
+                    'Einnahme',
+                    'Rücklage',
+                    'Umbuchung',
+                    'Entnahme',
+                    'Wertpapierkauf',
+                  ])}
                   {field('category', 'Kategorie', [
                     ...new Set([...categories, ...data.categories, p.category]),
                   ])}
@@ -375,7 +457,8 @@ export function EditorDialog({ editor, close }: { editor: Editor; close: () => v
                   ) : (
                     field('date', 'Erste Fälligkeit', 'date')
                   )}
-                  {!single && field('interval', 'Wiederholung', intervals)}
+                  {!single && field('interval', 'Wiederholung', [...intervals, 'Individuell'])}
+                  {p.interval === 'Individuell' && field('intervalMonths', 'Intervall (Monate)', 'integer')}
                   {p.interval !== 'Einmalig' && field('end', 'Ende (optional)', 'optional')}
                   {p.skipped.length > 0 && <p>Ausgenommene Termine · {p.skipped.join(', ')}</p>}
                   {field('status', 'Status', ['Bestätigt', 'Erwartet', 'Geschätzt', 'Hypothetisch'])}
@@ -383,7 +466,7 @@ export function EditorDialog({ editor, close }: { editor: Editor; close: () => v
                     'account',
                     ['Umbuchung', 'Rücklage', 'Entnahme'].includes(p.type) ? 'Von Konto' : 'Konto',
                     accounts,
-                    p.type === 'Umbuchung',
+                    p.type === 'Umbuchung' || p.type === 'Wertpapierkauf',
                   )}
                   {['Rücklage', 'Entnahme', 'Ausgabe'].includes(p.type) && link('pot', 'Spartopf', plan.pots)}
                   {['Rücklage', 'Entnahme'].includes(p.type) && link('destination', 'Zielkonto', accounts)}
@@ -394,8 +477,24 @@ export function EditorDialog({ editor, close }: { editor: Editor; close: () => v
                       accounts.filter((x) => x.id !== p.account),
                       true,
                     )}
+                  {p.type === 'Wertpapierkauf' && (
+                    <>
+                      {link(
+                        'destination',
+                        'Depot',
+                        plan.assets.filter((a) => ['Wertpapierdepot', 'Aktien'].includes(a.type)),
+                        true,
+                      )}
+                      {field('fee', 'Kaufgebühr (€)')}
+                    </>
+                  )}
                   {p.type === 'Einnahme' && (
                     <>
+                      {allocations(
+                        p.shares,
+                        (shares) => set({ ...p, shares }),
+                        'Auf mehrere Konten verteilen',
+                      )}
                       {field('allocation', 'Anteil zuweisen', [
                         'Keine',
                         'Konto',
@@ -520,6 +619,31 @@ export function EditorDialog({ editor, close }: { editor: Editor; close: () => v
           )}
           {kind === 'assets' && (
             <>
+              <label>
+                Bank oder Anbieter
+                <select
+                  value={Object.hasOwn(bankColors, a.bank) ? a.bank : a.bank ? 'Individuell' : ''}
+                  onChange={(e) =>
+                    set({ ...a, bank: e.target.value, color: bankColors[e.target.value] ?? a.color })
+                  }
+                >
+                  <option value="">Ohne Anbieter</option>
+                  {Object.keys(bankColors).map((key) => (
+                    <option key={key}>{key}</option>
+                  ))}
+                  <option>Individuell</option>
+                </select>
+              </label>
+              {a.bank && !Object.hasOwn(bankColors, a.bank) && (
+                <label>
+                  Eigener Anbieter
+                  <input
+                    maxLength={100}
+                    value={a.bank}
+                    onChange={(e) => set({ ...a, bank: e.target.value })}
+                  />
+                </label>
+              )}
               {field('type', 'Art', ['Guthaben', 'Wertpapierdepot', 'Aktien', 'Anlage', 'Fahrzeug'])}
               {a.type === 'Guthaben' && field('accountType', 'Kontotyp', accountTypes)}
               {a.type === 'Guthaben' && field('purpose', 'Verwendung', purposes)}
@@ -562,10 +686,11 @@ export function EditorDialog({ editor, close }: { editor: Editor; close: () => v
               {field('amount', 'Aktueller Betrag (€)')}
               {field('target', 'Sparziel (€)')}
               {field('automatic', 'Rate automatisch berechnen', 'checkbox')}
+              {s.automatic && field('annual', 'Jährlich wiederholen', 'checkbox')}
               {field('start', 'Beginn (optional)', 'optional')}
               {s.automatic ? (
                 <p>
-                  Monatliche Rate <Money value={potRate(s, today().slice(0, 7))} />
+                  Monatliche Rate <Money value={potRate(s, planningDay(data).slice(0, 7))} />
                 </p>
               ) : (
                 field('monthly', 'Monatliche Einzahlung (€)')
@@ -578,6 +703,8 @@ export function EditorDialog({ editor, close }: { editor: Editor; close: () => v
           {kind === 'goals' && (
             <>
               {field('type', 'Zielart', milestones)}
+              {link('account', 'Konto oder Depot', plan.assets)}
+              {link('pot', 'Spartopf', plan.pots)}
               {!['Schuldenfrei', 'Studienende'].includes((draft as import('./model.ts').Goal).type) &&
                 field('target', 'Zielbetrag (€)')}
               {field('deadline', 'Zieldatum (optional)', 'optional')}
@@ -590,6 +717,70 @@ export function EditorDialog({ editor, close }: { editor: Editor; close: () => v
               {link('account', 'Konto', accounts)}
               {field('price', 'Kaufpreis (€)')}
               {field('capital', 'Eigenkapital (€)')}
+              {field('balloon', 'Schlussrate (€)')}
+              <div className="wide fields extra">
+                <div className="sectionHead wide">
+                  <h3>Eigenkapital aufteilen</h3>
+                  <button
+                    type="button"
+                    onClick={() => set({ ...buy, sources: [...buy.sources, { account: '', amount: 0 }] })}
+                  >
+                    <Plus />
+                    Quellkonto
+                  </button>
+                </div>
+                {buy.sources.map((part, i) => (
+                  <div key={i} className="wide fields">
+                    <label>
+                      Quellkonto
+                      <select
+                        required
+                        value={part.account}
+                        onChange={(e) =>
+                          set({
+                            ...buy,
+                            sources: buy.sources.map((s, k) =>
+                              i === k ? { ...s, account: e.target.value } : s,
+                            ),
+                          })
+                        }
+                      >
+                        <option value="">Wählen</option>
+                        {accounts.map((a) => (
+                          <option key={a.id} value={a.id}>
+                            {a.name}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label>
+                      Anteil (€)
+                      <input
+                        type={data.private ? 'password' : 'number'}
+                        inputMode="decimal"
+                        step=".01"
+                        min=".01"
+                        required
+                        value={part.amount}
+                        onChange={(e) =>
+                          set({
+                            ...buy,
+                            sources: buy.sources.map((s, k) =>
+                              i === k ? { ...s, amount: +e.target.value } : s,
+                            ),
+                          })
+                        }
+                      />
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => set({ ...buy, sources: buy.sources.filter((_, k) => k !== i) })}
+                    >
+                      Entfernen
+                    </button>
+                  </div>
+                ))}
+              </div>
               {field('sale', 'Verkaufserlös (€)')}
               {field('trade', 'Inzahlungnahme (€)')}
               {field('months', 'Kreditlaufzeit (Monate)', 'integer')}
@@ -622,7 +813,7 @@ export function EditorDialog({ editor, close }: { editor: Editor; close: () => v
                       changes: [
                         ...s.changes,
                         {
-                          date: shift(today(), s.changes.length + 1),
+                          date: shift(planningDay(data), s.changes.length + 1),
                           monthly: kind === 'payments' ? p.amount : s.monthly,
                         },
                       ],
@@ -702,6 +893,13 @@ export function EditorDialog({ editor, close }: { editor: Editor; close: () => v
               {field('monthly', 'Monatsrate (€) · 0 = automatisch')}
               {field('balloon', 'Schlussrate (€)')}
               {field('fee', 'Gebühren (€)')}
+              {field('annualLimit', 'Sondertilgung pro Jahr (€) · 0 = unbegrenzt')}
+              {field('redemptionFee', 'Ablösegebühr (€)')}
+              {allocations(
+                l.redirect,
+                (redirect) => set({ ...l, redirect }),
+                'Rate nach Kreditende umleiten',
+              )}
               {field('start', 'Kreditbeginn (optional)', 'optional')}
               {link('account', 'Konto für Kreditraten', accounts)}
               {l.payout &&
@@ -721,6 +919,7 @@ export function EditorDialog({ editor, close }: { editor: Editor; close: () => v
               {!c.keep && (
                 <>
                   {field('trade', 'Inzahlungnahme (€)')}
+                  {field('existingDebt', 'Abzulösende Restschuld (€)')}
                   {field('capital', 'Eigenkapital (€)')}
                   {field('rate', 'Sollzins (%)', 'rate')}
                   {field('months', 'Kreditlaufzeit (Monate)', 'integer')}
@@ -741,6 +940,58 @@ export function EditorDialog({ editor, close }: { editor: Editor; close: () => v
               {field('warranty', 'Garantie jährlich (€)')}
               {field('tires', 'Reifen jährlich (€)')}
               {field('wear', 'Verschleiß jährlich (€)')}
+              <div className="wide sectionHead">
+                <h3>Einmalige Fahrzeugkosten</h3>
+                <button
+                  type="button"
+                  onClick={() =>
+                    set({ ...c, costs: [...c.costs, { name: '', amount: 0, date: planningDay(data) }] })
+                  }
+                >
+                  <Plus />
+                  Hinzufügen
+                </button>
+              </div>
+              {c.costs.map((cost, i) => {
+                const change = (part: Partial<typeof cost>) =>
+                  set({ ...c, costs: c.costs.map((v, k) => (i === k ? { ...v, ...part } : v)) })
+                return (
+                  <div key={i} className="wide fields extra">
+                    <label>
+                      Beschreibung
+                      <input required value={cost.name} onChange={(e) => change({ name: e.target.value })} />
+                    </label>
+                    <label>
+                      Fälligkeit
+                      <input
+                        type="date"
+                        min={data.startDate}
+                        required
+                        value={cost.date}
+                        onChange={(e) => change({ date: e.target.value })}
+                      />
+                    </label>
+                    <label>
+                      Betrag (€)
+                      <input
+                        type={data.private ? 'password' : 'number'}
+                        inputMode="decimal"
+                        min=".01"
+                        step=".01"
+                        required
+                        value={cost.amount}
+                        onChange={(e) => change({ amount: +e.target.value })}
+                      />
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => set({ ...c, costs: c.costs.filter((_, k) => k !== i) })}
+                    >
+                      Entfernen
+                    </button>
+                  </div>
+                )
+              })}
             </>
           )}
         </div>
@@ -759,7 +1010,7 @@ export function EditorDialog({ editor, close }: { editor: Editor; close: () => v
                 : 'Erst verbuchte Zahlungen verändern den Kontostand.'}
           </p>
         )}
-        {kind === 'loans' && (
+        {(kind === 'loans' || (kind === 'cars' && !c.keep)) && (
           <>
             <div className="sectionHead">
               <h3>Sondertilgungen</h3>

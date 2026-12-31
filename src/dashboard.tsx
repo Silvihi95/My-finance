@@ -1,3 +1,4 @@
+import { planningDay, month as periodKey } from './model.ts'
 import { Trends, BudgetRing } from './insights.tsx'
 import { Milestones } from './goals.tsx'
 import { notice } from './contracts.tsx'
@@ -34,10 +35,11 @@ import {
   type DashboardSection,
   type Asset,
   newPot,
+  newPayment,
   newAsset,
   type Pot,
 } from './model.ts'
-import { ledger, forecast, targetDate } from './finance.ts'
+import { ledger, targetDate, atDate, planForecast, outlookPlan } from './finance.ts'
 import { Section, Modal, Empty, Row, Money, Add, dateLabel, useApp, more, Metrics } from './ui.tsx'
 
 const icons: Record<string, typeof House> = {
@@ -60,11 +62,11 @@ export function PaymentIcon({ category }: { category: string }) {
 }
 export function Goal({ pot }: { pot: Pot }) {
   const { edit, data } = useApp()
-  const amount = ledger(data.plan).snapshot(today()).pots.get(pot.id) ?? pot.amount
+  const amount = atDate(data).snap.pots.get(pot.id) ?? pot.amount
   const account = data.plan.assets.find((a) => a.id === pot.account)
   const percent = Math.min(100, Math.floor((amount / pot.target) * 100))
   const date = targetDate({ ...pot, amount })
-  const monthly = potRate(pot, month(today()), amount)
+  const monthly = potRate(pot, month(planningDay(data)), amount)
   return (
     <button className="goal" onClick={() => edit({ kind: 'pots', item: pot })}>
       <span className="symbol">
@@ -92,15 +94,75 @@ export function Goal({ pot }: { pot: Pot }) {
     </button>
   )
 }
+function Valuation() {
+  const { data, update } = useApp()
+  const date = planningDay(data)
+  return (
+    <div className="tools valuation">
+      <label>
+        Vermögensstand
+        <select
+          value={data.actual ? 'Ist' : 'Plan'}
+          onChange={(e) => update({ ...data, actual: e.target.value === 'Ist' })}
+        >
+          <option value="Plan">Planung</option>
+          <option value="Ist">Heute · Ist</option>
+        </select>
+      </label>
+      {!data.actual && (
+        <label>
+          Planungsstichtag
+          <input
+            type="date"
+            min={data.startDate}
+            max="8999-12-31"
+            required
+            value={date}
+            onChange={(e) => {
+              if (e.target.value && e.target.validity.valid) update({ ...data, asOf: e.target.value })
+            }}
+          />
+        </label>
+      )}
+      <small>
+        {data.actual
+          ? 'Tatsächlicher Bestand · ' + dateLabel(today())
+          : date > today()
+            ? 'Geplanter Bestand · Schätzung'
+            : 'Stand zum ' + dateLabel(date)}
+      </small>
+      {!data.actual && data.asOf && (
+        <button onClick={() => update({ ...data, asOf: '' })}>Aktueller Planungsmonat</button>
+      )}
+    </div>
+  )
+}
+function SavingsByAccount() {
+  const { data } = useApp()
+  const month = periodKey(planningDay(data))
+  const plan = outlookPlan(data.plan, data.outlook)
+  const b = ledger(plan).budget(month, true)
+  const shares = b.savingByAccount
+  return (
+    <details>
+      <summary>Sparraten nach Banken</summary>
+      {[...shares].map(([key, v]) => {
+        const a = plan.assets.find((a) => a.id === key)
+        return <Row key={key} title={a?.name || 'Ohne Konto'} detail={a?.bank || ''} amount={v} />
+      })}
+    </details>
+  )
+}
 export function Dashboard() {
   const { data, go, examples, update } = useApp()
   const [settings, configure] = useState(false)
   const { plan } = data
-  const book = ledger(plan)
-  const now = today()
-  const snap = book.snapshot(now)
-  const m = book.budget(month(now), true)
-  const projected = forecast(plan, 12).at(-1)!
+  const book = ledger(outlookPlan(plan, data.outlook))
+  const now = planningDay(data)
+  const { snap, date, known } = atDate(data)
+  const yearRows = planForecast(data, 12)
+  const m = yearRows[0]
+  const projected = yearRows.at(-1)!
   const due = Array.from({ length: 12 }, (_, i) => book.events(month(shift(now, i)), true))
     .flat()
     .filter((e) => e.date >= now && !e.booked)
@@ -108,7 +170,7 @@ export function Dashboard() {
     .filter((e) => e.flow > 0 && e.category !== 'Rente' && (e.interval !== 'Monatlich' || e.source === 'job'))
     .slice(0, 4)
   const deadlines = plan.payments
-    .filter((p) => notice(p) >= now && notice(p) <= shift(now, 3))
+    .filter((p) => notice(p, now) >= now && notice(p, now) <= shift(now, 3))
     .sort((a, b) => notice(a).localeCompare(notice(b)))
   const blank =
     !plan.assets.length &&
@@ -120,14 +182,15 @@ export function Dashboard() {
     plan.assets.filter(
       (a) =>
         ['Aktien', 'Wertpapierdepot'].includes(a.type) &&
-        a.date <= now &&
+        a.date <= date &&
         (!a.end || a.end > now || (!a.booked && a.end > a.bookedUntil)),
     ),
-    (a) => a.amount,
+    (a) => snap.assetBalances.get(a.id) ?? 0,
   )
   const stats = [
     ['Einnahmen', m.income, ArrowDownLeft],
-    ['Fixkosten', m.fixed, ArrowUpRight],
+    ['Fixkosten', m.fixed - m.credit, ArrowUpRight],
+    ['Kreditraten', m.credit, Landmark],
     ['Variabel', m.variable, ShoppingBasket],
     ['Sparrate', m.saving, PiggyBank],
     ['Sparpotenzial', m.potential, Target],
@@ -144,7 +207,7 @@ export function Dashboard() {
       <div className="hero">
         <div className="heroLabel">Nettovermögen</div>
         <button className="heroTotal" onClick={() => go('Vermögen')}>
-          <Money value={snap.net} />
+          {known ? <Money value={snap.net} /> : 'Kein Bestand'}
         </button>
         <div className="heroDetails">
           {(
@@ -159,9 +222,7 @@ export function Dashboard() {
                 <Icon />
                 {label}
               </small>
-              <b>
-                <Money value={v} />
-              </b>
+              <b>{known ? <Money value={v} /> : '–'}</b>
             </button>
           ))}
         </div>
@@ -178,16 +239,16 @@ export function Dashboard() {
             <button
               key={label}
               className="card stat"
-              onClick={() => go(i === 3 ? 'Spartöpfe' : 'Haushaltsbuch')}
+              onClick={() => go(i === 4 ? 'Spartöpfe' : i === 2 ? 'Kredite' : 'Haushaltsbuch')}
             >
               <span className="statLabel">
-                <span className={'symbol s' + [0, 1, 1, 2, 0, 3][i]}>
+                <span className={'symbol s' + [0, 1, 1, 1, 2, 0, 3][i]}>
                   <Icon />
                 </span>
                 {label}
               </span>
               <strong>
-                <Money value={value} negative={(i === 1 || i === 2) && value > 0} />
+                <Money value={value} negative={(i === 1 || i === 2 || i === 3) && value > 0} />
               </strong>
             </button>
           ))}
@@ -203,14 +264,24 @@ export function Dashboard() {
           </button>
         }
       >
+        {snap.shortfalls.size > 0 && (
+          <p className="notice">Zugeordnete Rücklagen übersteigen den Kontostand. Prüfe die Spartöpfe.</p>
+        )}
         {plan.assets
           .filter((a) => a.type === 'Guthaben')
           .map((a) => (
             <Row
               key={a.id}
               title={a.name}
-              detail={a.accountType + ' · ' + a.purpose}
-              amount={snap.balances.get(a.id) ?? 0}
+              detail={[
+                a.bank,
+                a.accountType,
+                a.purpose,
+                a.date > date ? 'Geplant ab ' + dateLabel(a.date) : '',
+              ]
+                .filter(Boolean)
+                .join(' · ')}
+              amount={snap.balances.get(a.id)}
               icon={<AccountIcon asset={a} />}
               click={() => go('Vermögen')}
             />
@@ -223,7 +294,9 @@ export function Dashboard() {
             click={() => go('Vermögen')}
           />
         )}
-        {!plan.assets.some((a) => a.type === 'Guthaben') && <Add kind="assets" item={newAsset()} />}
+        {!plan.assets.some((a) => a.type === 'Guthaben') && (
+          <Add kind="assets" item={{ ...newAsset(), date: planningDay(data) }} />
+        )}
         <Row title="Gesamtvermögen" detail="" amount={snap.net + snap.debt} click={() => go('Vermögen')} />
         <Row title="Wertpapiere" detail="" amount={stock} click={() => go('Vermögen')} />
         <Row
@@ -243,9 +316,10 @@ export function Dashboard() {
           </button>
         }
       >
+        <SavingsByAccount />
         <div className="savingPair">
           <button onClick={() => go('Spartöpfe')}>
-            <small>Heute</small>
+            <small>{data.actual ? 'Heute' : dateLabel(date)}</small>
             <strong>
               <Money value={snap.savings} />
             </strong>
@@ -263,6 +337,12 @@ export function Dashboard() {
           amount={snap.freeSavings}
           click={() => go('Spartöpfe')}
         />
+        <Row
+          title="Langfristiger Vermögensaufbau"
+          detail=""
+          amount={snap.locked + stock + snap.pensionCapital}
+          click={() => go('Vermögen')}
+        />
         <Row title="Zweckgebunden" detail="" amount={snap.bound} click={() => go('Spartöpfe')} />
         <Row title="Notgroschen" detail="" amount={snap.emergency} click={() => go('Spartöpfe')} />
         <Row title="Verfügbares Guthaben" detail="" amount={snap.available} click={() => go('Vermögen')} />
@@ -277,7 +357,7 @@ export function Dashboard() {
           </span>
           <h3>Dein Vermögensverlauf</h3>
           <div className="tools">
-            <Add kind="assets" item={newAsset()} />
+            <Add kind="assets" item={{ ...newAsset(), date: planningDay(data) }} />
             <button onClick={examples}>Beispieldaten ansehen</button>
           </div>
         </div>
@@ -285,7 +365,7 @@ export function Dashboard() {
     ) : (
       <Trends plan={plan} />
     ),
-    Budgetverteilung: <BudgetRing plan={plan} m={month(now)} />,
+    Budgetverteilung: <BudgetRing plan={outlookPlan(plan, data.outlook)} m={month(now)} />,
     Zahlungen: (
       <Section
         title="Kommende Zahlungen"
@@ -299,7 +379,7 @@ export function Dashboard() {
           <Row
             key={p.id}
             title={p.name}
-            detail={'Kündigung bis ' + dateLabel(notice(p))}
+            detail={'Kündigung bis ' + dateLabel(notice(p, now))}
             click={() => go('Verträge')}
           />
         ))}
@@ -353,13 +433,14 @@ export function Dashboard() {
         {plan.pots.slice(0, 3).map((p) => (
           <Goal key={p.id} pot={p} />
         ))}
-        {!plan.pots.length && <Add kind="pots" item={newPot()} />}
+        {!plan.pots.length && <Add kind="pots" item={{ ...newPot(), start: planningDay(data) }} />}
       </Section>
     ),
     Meilensteine: <Milestones compact />,
   }
   return (
     <>
+      <Valuation />
       <div className="overview">
         {data.dashboard
           .filter((section) => !data.hidden.includes(section))
@@ -444,33 +525,39 @@ export function Assets() {
   const { data, edit } = useApp()
   const [account, setAccount] = useState<Asset>()
   const { plan } = data
-  const now = today()
-  const book = ledger(plan)
-  const snap = book.snapshot(now)
+  const { snap, date, known } = atDate(data)
+  const now = date
   const stock = sum(
     plan.assets.filter(
       (a) =>
         (a.type === 'Aktien' || a.type === 'Wertpapierdepot') &&
-        a.date <= now &&
+        a.date <= date &&
         (!a.end || a.end > now || (!a.booked && a.end > a.bookedUntil)),
     ),
-    (a) => a.amount,
+    (a) => snap.assetBalances.get(a.id) ?? 0,
   )
   return (
     <>
-      <Metrics
-        items={[
-          ['Gesamtvermögen', snap.cash + snap.assets + snap.pensionCapital],
-          ['Nettovermögen', snap.net],
-          ['Verfügbares Guthaben', snap.available],
-          ['Vorsorgevermögen', snap.pensionCapital],
-          ['Aktien', stock],
-          ['Sonstige Anlagen', snap.assets - stock],
-          ['Guthaben', snap.cash],
-          ['Offene Kredite', -snap.debt],
-        ]}
-      />
-      <Section title="Konten und Vermögenswerte" tools={<Add kind="assets" item={newAsset()} />}>
+      <Valuation />
+      {!known && <p>Am gewählten Stichtag ist noch kein Anfangsbestand erfasst.</p>}
+      {known && (
+        <Metrics
+          items={[
+            ['Gesamtvermögen', snap.cash + snap.assets + snap.pensionCapital],
+            ['Nettovermögen', snap.net],
+            ['Verfügbares Guthaben', snap.available],
+            ['Vorsorgevermögen', snap.pensionCapital],
+            ['Aktien', stock],
+            ['Sonstige Anlagen', snap.assets - stock],
+            ['Guthaben', snap.cash],
+            ['Offene Kredite', -snap.debt],
+          ]}
+        />
+      )}
+      <Section
+        title="Konten und Vermögenswerte"
+        tools={<Add kind="assets" item={{ ...newAsset(), date: planningDay(data) }} />}
+      >
         <p>
           Jedes Konto hat einen eigenen Stichtag. Beträge ohne Zuordnung erscheinen bei mehreren Konten
           separat.
@@ -486,10 +573,10 @@ export function Assets() {
               icon={<AccountIcon asset={a} />}
               amount={
                 a.type === 'Guthaben'
-                  ? (snap.balances.get(a.id) ?? 0)
+                  ? snap.balances.get(a.id)
                   : a.date > now || (a.end && a.end <= now && (a.booked || a.end <= a.bookedUntil))
-                    ? 0
-                    : a.amount
+                    ? undefined
+                    : snap.assetBalances.get(a.id)
               }
               detail={
                 (a.type === 'Guthaben'
@@ -500,6 +587,8 @@ export function Assets() {
                       ? 'Sonstige Vermögenswerte'
                       : a.type) +
                 ' · ' +
+                (a.bank ? a.bank + ' · ' : '') +
+                (a.date > date ? 'Geplant ab ' : '') +
                 dateLabel(a.date) +
                 (a.end ? ' · Verkauf ' + dateLabel(a.end) : '') +
                 (a.growth ? ' · ' + a.growth.toLocaleString('de-DE') + ' % p. a.' : '')
@@ -513,7 +602,31 @@ export function Assets() {
               )}
               {more}
             </Row>
-            {a.type === 'Guthaben' && a.date <= now && (
+            {snap.shortfalls.has(a.id) && (
+              <p role="alert">
+                Rücklagen übersteigen den Kontostand um <Money value={snap.shortfalls.get(a.id)!} />
+              </p>
+            )}
+            {a.type === 'Guthaben' && (
+              <button
+                className="link"
+                onClick={() =>
+                  edit({
+                    kind: 'payments',
+                    item: {
+                      ...newPayment(),
+                      name: 'Sparrate · ' + a.name,
+                      type: 'Rücklage',
+                      destination: a.id,
+                      date: planningDay(data) > a.date ? planningDay(data) : a.date,
+                    },
+                  })
+                }
+              >
+                Sparrate hinzufügen
+              </button>
+            )}
+            {a.type === 'Guthaben' && a.date <= today() && (
               <button className="link" onClick={() => setAccount(a)}>
                 Kontostand abgleichen
               </button>
@@ -529,7 +642,7 @@ export function Assets() {
 export function Pots() {
   const { data } = useApp()
   const { pots } = data.plan
-  const snap = ledger(data.plan).snapshot(today())
+  const { snap } = atDate(data)
   return (
     <>
       <Metrics
@@ -548,10 +661,16 @@ export function Pots() {
               (p) => snap.pots.get(p.id) ?? 0,
             ),
           ],
-          ['Monatliche Einzahlung', ledger(data.plan).budget(month(today()), true).saving],
+          ['Monatliche Einzahlung', ledger(data.plan).budget(month(planningDay(data)), true).saving],
         ]}
       />
-      <Section title="Meine Sparziele" tools={<Add kind="pots" item={newPot()} />}>
+      {snap.shortfalls.size > 0 && (
+        <p role="alert">Die Rücklagen übersteigen den Kontostand. Bitte prüfe die Zuordnung.</p>
+      )}
+      <Section
+        title="Meine Sparziele"
+        tools={<Add kind="pots" item={{ ...newPot(), start: planningDay(data) }} />}
+      >
         <p>
           Spartöpfe teilen das Guthaben auf. Bei einer verknüpften Sparbuchung zählt deren Betrag statt der
           regulären Topfrate.

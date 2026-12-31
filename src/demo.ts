@@ -22,13 +22,16 @@ export function demo() {
   const date = shift(today(), -11).slice(0, 8) + '01'
   const day = (d: number) => date.slice(0, 8) + String(d).padStart(2, '0')
   plan.assets = [
-    { ...newAsset(), name: 'Girokonto', date, amount: 3800 },
+    { ...newAsset(), name: 'Girokonto', bank: 'Sparkasse', date, amount: 3800 },
     {
       ...newAsset(),
       name: 'Tagesgeld',
       date,
       amount: 13500,
       accountType: 'Tagesgeld',
+      purpose: 'Freie Ersparnisse',
+      symbol: 'Sparen',
+      bank: 'N26',
       growth: 1.5,
       color: '#c58a38',
     },

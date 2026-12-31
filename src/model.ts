@@ -9,6 +9,10 @@ export const today = () => {
   ].join('-')
 }
 export const month = (date: string) => date.slice(0, 7)
+export const DEFAULT_START = '2027-01-01'
+export const planningDay = (data: Pick<Data, 'startDate' | 'asOf'>) =>
+  data.asOf || [today(), data.startDate].sort()[1]
+export const planMonth = (data: Pick<Data, 'startDate' | 'asOf'>) => month(planningDay(data))
 export const index = (date: string) => Number(date.slice(0, 4)) * 12 + Number(date.slice(5, 7)) - 1
 export const shift = (date: string, n: number) => {
   const i = index(date) + n
@@ -30,6 +34,7 @@ export const categories = [
   'Lebensmittel',
   'Haushalt',
   'Versicherungen',
+  'Kfz-Versicherung',
   'Haustiere',
   'Auto',
   'Studiengebühren',
@@ -53,6 +58,8 @@ export const categories = [
 ]
 export const intervals = ['Einmalig', 'Monatlich', 'Quartalsweise', 'Halbjährlich', 'Jährlich'] as const
 export const frequency = [0, 1, 3, 6, 12]
+export const paymentInterval = (p: Pick<Payment, 'interval' | 'intervalMonths'>) =>
+  p.interval === 'Individuell' ? p.intervalMonths : frequency[intervals.indexOf(p.interval)]
 const name = z.string().trim().min(1).max(100)
 const money = z
   .number()
@@ -64,6 +71,8 @@ const date = z.iso.date().refine((d) => d >= '1900-01-01' && d < '9000-01-01')
 const optionalDate = z.union([date, z.literal('')])
 const base = { id: name, name }
 export const accountTypes = [
+  'Broker-Verrechnungskonto',
+  'Altersvorsorge',
   'Girokonto',
   'Tagesgeld',
   'Sparkonto',
@@ -84,6 +93,26 @@ export const retirementTypes = [
   'Sonstige Vorsorge',
 ] as const
 const account = z.string().default('')
+export const bankColors: Record<string, string> = {
+  Sparkasse: '#c92b2d',
+  N26: '#286f68',
+  'Trade Republic': '#26343d',
+  ING: '#b75308',
+  DKB: '#0067a8',
+  comdirect: '#446357',
+  Volksbank: '#13609b',
+  LBS: '#c53237',
+  'Deutsche Bank': '#164b86',
+  Commerzbank: '#9b7915',
+  Consorsbank: '#317960',
+  'Scalable Capital': '#317875',
+  PayPal: '#1749a1',
+  Revolut: '#44486a',
+}
+const shares = z.array(z.object({ account: name, percent: z.number().positive().max(100) })).default([])
+const validShares = (list: { account: string; percent: number }[]) =>
+  new Set(list.map((s) => s.account)).size === list.length && sum(list, (s) => s.percent) <= 100
+const sources = z.array(z.object({ account: name, amount: money.positive() })).default([])
 const booking = { account, booked: z.boolean().default(false), bookedUntil: optionalDate.default('') }
 export const purposes = [
   'Zahlungsverkehr',
@@ -121,7 +150,7 @@ export const milestones = [
   'Anschaffung',
 ] as const
 export const goal = z
-  .object({ ...base, type: z.enum(milestones), target: money, deadline: optionalDate })
+  .object({ ...base, type: z.enum(milestones), target: money, deadline: optionalDate, account, pot: account })
   .refine(
     (g) => g.target > 0 || ['Schuldenfrei', 'Studienende'].includes(g.type),
     'Bitte einen Zielbetrag eingeben.',
@@ -140,6 +169,8 @@ export const purchase = z
     date,
     price: money.positive(),
     capital: money,
+    sources,
+    balloon: money.default(0),
     sale: money,
     trade: money,
     months: z.number().int().min(1).max(600),
@@ -153,10 +184,14 @@ export const purchase = z
     account,
   })
   .refine(
-    (p) => p.capital + p.sale + p.trade <= p.price,
+    (p) => p.capital + p.sale + p.trade + p.balloon <= p.price,
     'Eigenkapital und Erlöse übersteigen den Kaufpreis.',
   )
   .refine((p) => !p.extra || p.extraAt <= p.months, 'Sondertilgung liegt außerhalb der Laufzeit.')
+  .refine(
+    (p) => !p.sources.length || sum(p.sources, (s) => s.amount) === p.capital,
+    'Die Quellkonten müssen zusammen dem Eigenkapital entsprechen.',
+  )
   .refine(
     (p) => p.monthly === 0 || p.monthly >= round(((p.price - p.capital - p.sale - p.trade) * p.rate) / 1200),
     'Die Rate deckt die Zinsen nicht.',
@@ -204,6 +239,7 @@ export const asset = z
     ...base,
     type: z.enum(['Guthaben', 'Aktien', 'Wertpapierdepot', 'Anlage', 'Fahrzeug']),
     accountType: z.enum(accountTypes).default('Girokonto'),
+    bank: z.string().max(100).default(''),
     purpose: z.enum(purposes).default('Zahlungsverkehr'),
     symbol: z.enum(symbols).default('Konto'),
     color: z
@@ -221,12 +257,12 @@ export const asset = z
 export const payment = z
   .object({
     ...base,
-    type: z.enum(['Ausgabe', 'Einnahme', 'Rücklage', 'Umbuchung', 'Entnahme', 'Abgleich']),
+    type: z.enum(['Ausgabe', 'Einnahme', 'Rücklage', 'Umbuchung', 'Entnahme', 'Abgleich', 'Wertpapierkauf']),
     category: name,
     amount: money.positive(),
     date,
     end: optionalDate,
-    interval: z.enum(intervals),
+    interval: z.enum([...intervals, 'Individuell']),
     status: z.enum(['Bestätigt', 'Erwartet', 'Geschätzt', 'Hypothetisch']),
     fixed: z.boolean(),
     split: z.enum(['Allein', 'Prozent', 'Festbetrag']),
@@ -234,6 +270,9 @@ export const payment = z
     skipped: z.array(date).default([]),
     ...booking,
     destination: account,
+    shares,
+    fee: money.default(0),
+    intervalMonths: z.number().int().min(1).max(120).default(1),
     allocation: z.enum(['Keine', 'Konto', 'Spartopf', 'Sondertilgung']).default('Keine'),
     percent: rate.min(0).max(100).default(100),
     changes,
@@ -244,6 +283,12 @@ export const payment = z
     planned: money.optional(),
   })
   .refine(uniqueMonths, 'Pro Monat ist eine Änderung möglich.')
+  .refine(
+    (p) =>
+      validShares(p.shares) &&
+      sum(p.shares, (s) => s.percent) + (p.allocation === 'Keine' ? 0 : p.percent) <= 100,
+    'Die Verteilung darf höchstens 100 % betragen.',
+  )
   .refine(
     (p) => !p.contract || (p.type === 'Ausgabe' && p.interval !== 'Einmalig' && p.contract.start <= p.date),
     'Vertrag benötigt eine regelmäßige Ausgabe ab Vertragsbeginn.',
@@ -265,6 +310,7 @@ export const pot = z
     monthly: money,
     deadline: optionalDate,
     automatic: z.boolean().default(false),
+    annual: z.boolean().default(false),
     start: optionalDate.default(''),
     emergency: z.boolean(),
     changes,
@@ -309,7 +355,11 @@ export const loan = z
     payout: z.boolean(),
     ...booking,
     paid: z.array(date).default([]),
+    annualLimit: money.default(0),
+    redemptionFee: money.default(0),
+    redirect: shares,
   })
+  .refine((l) => validShares(l.redirect), 'Die Umleitung darf höchstens 100 % betragen.')
   .refine((l) => !l.start || l.start <= l.date, 'Kreditbeginn liegt nach erster Rate')
   .refine((l) => l.amount > l.down && l.balloon <= l.amount - l.down, 'Anzahlung oder Schlussrate zu hoch')
   .refine((l) => l.extras.every((e) => e.at <= l.months), 'Sondertilgung liegt außerhalb der Laufzeit')
@@ -318,6 +368,9 @@ export const car = z
     ...base,
     account,
     keep: z.boolean(),
+    extras: z.array(extra).default([]),
+    costs: z.array(z.object({ name, date, amount: money.positive() })).default([]),
+    existingDebt: money.default(0),
     price: money.positive(),
     list: money,
     trade: money,
@@ -343,6 +396,7 @@ export const car = z
     'Anzahlung und Schlussrate übersteigen Kaufpreis',
   )
   .refine((c) => c.method !== 'Restwert' || c.residual <= c.price, 'Restwert übersteigt Fahrzeugwert')
+  .refine((c) => c.extras.every((e) => e.at <= c.months), 'Sondertilgung liegt außerhalb der Laufzeit.')
 export const job = z.object({
   ...base,
   type: z.enum(['Einnahme', 'Betriebsausgabe']),
@@ -357,6 +411,7 @@ export const plan = z.object({
   pots: z.array(pot),
   loans: z.array(loan),
   jobs: z.array(job),
+  businessAccount: account,
   tax: rate.min(0).max(100),
   retirement: z.array(retirement).default([]),
   profile: profile.default(defaultProfile),
@@ -368,7 +423,11 @@ export const plan = z.object({
 })
 export const scenario = plan.extend({ ...base })
 export const database = z.object({
-  version: z.literal(3),
+  version: z.literal(4),
+  startDate: date.default(DEFAULT_START),
+  asOf: optionalDate.default(''),
+  actual: z.boolean().default(false),
+  outlook: z.enum(['Bestätigt', 'Erwartet', 'Alle']).default('Alle'),
   purchases: z.array(purchase).default([]),
   dashboard: z
     .array(z.enum(sections))
@@ -401,7 +460,11 @@ export type Plan = z.infer<typeof plan>
 export type Scenario = z.infer<typeof scenario>
 export type Data = z.infer<typeof database>
 export const empty = (): Data => ({
-  version: 3,
+  version: 4,
+  startDate: DEFAULT_START,
+  asOf: '',
+  actual: false,
+  outlook: 'Alle',
   dashboard: [...sections],
   hidden: [],
   purchases: [],
@@ -413,6 +476,7 @@ export const empty = (): Data => ({
     pots: [],
     loans: [],
     jobs: [],
+    businessAccount: '',
     tax: 25,
     retirement: [],
     profile: defaultProfile(),
@@ -430,8 +494,18 @@ export const empty = (): Data => ({
   demo: false,
 })
 export const id = () => crypto.randomUUID()
-export const newGoal = (): Goal => ({ id: id(), name: '', type: 'Ersparnisse', target: 0, deadline: '' })
+export const newGoal = (): Goal => ({
+  id: id(),
+  name: '',
+  type: 'Ersparnisse',
+  target: 0,
+  deadline: '',
+  account: '',
+  pot: '',
+})
 export const newPurchase = (): Purchase => ({
+  sources: [],
+  balloon: 0,
   id: id(),
   name: '',
   category: 'Sonstiges',
@@ -468,6 +542,9 @@ export const newRetirement = (): Retirement => ({
   account: '',
 })
 export const newLoan = (): Loan => ({
+  annualLimit: 0,
+  redemptionFee: 0,
+  redirect: [],
   ...newBooking(),
   paid: [],
   id: id(),
@@ -488,6 +565,9 @@ export const newLoan = (): Loan => ({
   payout: false,
 })
 export const newPayment = (): Payment => ({
+  shares: [],
+  fee: 0,
+  intervalMonths: 1,
   pot: '',
   original: '',
   ...newBooking(),
@@ -510,6 +590,7 @@ export const newPayment = (): Payment => ({
   changes: [],
 })
 export const newAsset = (): Asset => ({
+  bank: '',
   symbol: 'Konto',
   purpose: 'Zahlungsverkehr',
   ...newBooking(),
@@ -525,6 +606,7 @@ export const newAsset = (): Asset => ({
   sale: 0,
 })
 export const newPot = (): Pot => ({
+  annual: false,
   automatic: false,
   start: '',
   account: '',
@@ -538,6 +620,9 @@ export const newPot = (): Pot => ({
   changes: [],
 })
 export const newCar = (): Car => ({
+  costs: [],
+  extras: [],
+  existingDebt: 0,
   account: '',
   id: id(),
   name: '',

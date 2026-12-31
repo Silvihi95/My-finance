@@ -130,7 +130,7 @@ try {
     db.close()
     return value.version
   })
-  assert.equal(version, 3)
+  assert.equal(version, 4)
   await migration.close()
   console.log('IndexedDB migration ok')
   for (const device of ['iPhone 15 Pro', 'iPad Pro 11', 'iPad Pro 11 landscape']) {
@@ -150,25 +150,84 @@ try {
     await mobile.getByRole('button', { name: 'Haushaltsbuch', exact: true }).first().tap()
     const pager = mobile.locator('.pager')
     const current = await pager.locator('.periodName').innerText()
+    if (await pager.getByRole('button', { name: 'Zurück' }).isDisabled()) {
+      await pager.getByRole('button', { name: 'Weiter' }).tap()
+      assert.equal(await mobile.getByRole('dialog').count(), 0)
+      await pager.getByRole('button', { name: 'Zurück' }).tap()
+      assert.equal(await pager.locator('.periodName').innerText(), current)
+      await pager.getByRole('button', { name: 'Weiter' }).tap()
+    }
     await pager.getByRole('button', { name: 'Zurück' }).tap()
-    assert.notEqual(await pager.locator('.periodName').innerText(), current)
+    assert.ok(await pager.locator('.periodName').isVisible())
     assert.equal(await mobile.getByRole('dialog').count(), 0)
     await pager.getByRole('button', { name: 'Weiter' }).tap()
-    assert.equal(await pager.locator('.periodName').innerText(), current)
     await pager.locator('.periodName').tap()
     await mobile.getByRole('dialog').waitFor()
     await mobile.getByRole('button', { name: 'Jan', exact: true }).tap()
     await mobile.getByRole('button', { name: 'Übernehmen' }).tap()
     assert.ok((await pager.locator('.periodName').innerText()).startsWith('Januar'))
+    if (await pager.getByRole('button', { name: 'Zurück' }).isDisabled()) {
+      await pager.locator('.periodName').tap()
+      await mobile.getByLabel('Jahr', { exact: true }).fill('2028')
+      await mobile.getByRole('button', { name: 'Übernehmen' }).tap()
+    }
     await pager.getByRole('button', { name: 'Zurück' }).tap()
     assert.ok((await pager.locator('.periodName').innerText()).startsWith('Dezember'))
-    await pager.getByRole('button', { name: 'Dieser Monat' }).tap()
+    if (await pager.getByRole('button', { name: 'Dieser Monat' }).isVisible())
+      await pager.getByRole('button', { name: 'Dieser Monat' }).tap()
     assert.equal(await pager.locator('.periodName').innerText(), current)
     await mobile.close()
     console.log(device + ' ok')
   }
   await button('Neue Buchung').waitFor()
   await shot('start')
+  assert.equal(
+    await page.getByLabel('Planungsstichtag').inputValue(),
+    await page.evaluate(() => {
+      const d = new Date()
+      return [
+        d.getFullYear(),
+        String(d.getMonth() + 1).padStart(2, '0'),
+        String(d.getDate()).padStart(2, '0'),
+      ].join('-') < '2027-01-01'
+        ? '2027-01-01'
+        : [
+            d.getFullYear(),
+            String(d.getMonth() + 1).padStart(2, '0'),
+            String(d.getDate()).padStart(2, '0'),
+          ].join('-')
+    }),
+  )
+  await nav('Einstellungen')
+  assert.equal(await page.getByLabel('Planungsbeginn').inputValue(), '2027-01-01')
+  await nav('Vermögen')
+  await click('Vermögenswert anlegen')
+  await field('Bezeichnung', 'Startkonto')
+  await field('Anfangsbestand (€)', '1000')
+  await page.getByLabel('Bank oder Anbieter').selectOption('Trade Republic')
+  await page.getByLabel('Kontotyp').selectOption('Broker-Verrechnungskonto')
+  const future = await page.evaluate(() => {
+    const d = new Date()
+    d.setFullYear(Math.max(2027, d.getFullYear() + 1), 0, 1)
+    return d.getFullYear() + '-01-01'
+  })
+  await field('Stichtag', future)
+  await click('Speichern')
+  await page.getByText('Startkonto', { exact: true }).first().waitFor()
+  await field('Planungsstichtag', future)
+  await nav('Übersicht')
+  assert.ok((await page.locator('.heroTotal').innerText()).includes('1.000,00'))
+  await page.getByLabel('Vermögensstand').selectOption('Ist')
+  assert.ok(!(await page.locator('.heroTotal').innerText()).includes('1.000,00'))
+  await page.getByLabel('Vermögensstand').selectOption('Plan')
+  assert.ok((await page.locator('.heroTotal').innerText()).includes('1.000,00'))
+  await page.getByLabel('Zeitraum').selectOption('Kommende 20 Jahre')
+  assert.equal(await page.locator('canvas').getAttribute('aria-valuemax'), '240')
+  await nav('Einstellungen')
+  page.once('dialog', (d) => d.accept())
+  await click('Alle Daten zurücksetzen')
+  await field('Planungsbeginn', '2026-01-01')
+  await nav('Übersicht')
   await checkA11y()
   await click('Beispieldaten ansehen')
   await checkA11y()

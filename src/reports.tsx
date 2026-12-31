@@ -1,6 +1,7 @@
+import { planMonth } from './model.ts'
 import { useState } from 'react'
-import { today, month, shift, sum } from './model.ts'
-import { monthRows } from './finance.ts'
+import { month, shift, sum } from './model.ts'
+import { monthRows, planForecast, outlookPlan } from './finance.ts'
 import { Money, Metrics, Section, Chart, PeriodSwitch, periodLabel, useApp, Row } from './ui.tsx'
 
 const fields = [
@@ -12,14 +13,20 @@ const fields = [
   'Restschulden',
   'Sparziele',
   'Diagramme',
+  'Aufteilung nach Banken',
+  'Zukunftsprognose',
 ]
 export function Reports() {
   const { data } = useApp()
-  const [period, set] = useState(month(today()))
+  const [period, set] = useState(planMonth(data))
   const [chosen, select] = useState(fields)
   const months =
-    period.length === 4 ? Array.from({ length: 12 }, (_, i) => month(shift(period + '-01-01', i))) : [period]
-  const rows = monthRows(data.plan, months)
+    period.length === 4
+      ? Array.from({ length: 12 }, (_, i) => month(shift(period + '-01-01', i))).filter(
+          (m) => m >= month(data.startDate),
+        )
+      : [period]
+  const rows = monthRows(outlookPlan(data.plan, data.outlook), months)
   const last = rows.at(-1)!
   const has = (field: string) => chosen.includes(field)
   const metrics: [string, number][] = []
@@ -91,6 +98,27 @@ export function Reports() {
                   Ziel <Money value={p.target} />
                 </small>
               </Row>
+            ))}
+          </Section>
+        )}
+        {has(fields[8]) && (
+          <Section title="Sparraten nach Banken">
+            {data.plan.assets
+              .filter((a) => a.bank)
+              .map((a) => (
+                <Row
+                  key={a.id}
+                  title={a.bank}
+                  detail={a.name}
+                  amount={sum(rows, (r) => r.savingByAccount.get(a.id) ?? 0)}
+                />
+              ))}
+          </Section>
+        )}
+        {has(fields[9]) && (
+          <Section title="Nächste zwölf Monate · Schätzung">
+            {planForecast(data, 12).map((r) => (
+              <Row key={r.date} title={periodLabel(month(r.date))} detail="Nettovermögen" amount={r.net} />
             ))}
           </Section>
         )}

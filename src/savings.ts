@@ -1,4 +1,4 @@
-import { type Plan, type Pot, type Asset, round, index, month, today, cents, sum } from './model.ts'
+import { type Plan, type Pot, type Asset, round, index, month, today, cents, sum, shift } from './model.ts'
 import { contribution } from './retirement.ts'
 
 export function requiredRate(amount: number, target: number, months: number) {
@@ -9,7 +9,14 @@ export function potRate(p: Pot, m: string, amount = p.amount) {
   if (p.start && month(p.start) > m) return 0
   if (!p.automatic) return contribution(p, m)
   const start = p.start || today()
-  if (!p.deadline || m > month(p.deadline) || m < month(today())) return 0
+  if (!p.deadline || m < month(today())) return 0
+  if (m > month(p.deadline)) {
+    if (!p.annual) return 0
+    const cycle = Math.ceil((index(m) - index(p.deadline)) / 12)
+    const deadline = shift(p.deadline, cycle * 12)
+    const months = index(deadline) - index(m) + 1
+    return requiredRate(amount, p.target, months)
+  }
   const scheduled = requiredRate(
     amount,
     p.target,
@@ -39,10 +46,12 @@ export function savingTotals(
     locked = 0,
     unallocated = balances.get('') ?? 0
   const freeBalances = new Map(balances)
+  const shortfalls = new Map<string, number>()
   for (const a of plan.assets) {
     if (a.type !== 'Guthaben' || !balances.has(a.id)) continue
     const balance = balances.get(a.id)!
     const reserved = covered.get(a.id) ?? 0
+    if (reserved > balance) shortfalls.set(a.id, round(reserved - balance))
     const free =
       balance -
       sum(
@@ -73,6 +82,7 @@ export function savingTotals(
   savings += Math.min(loose, Math.max(0, unallocated))
   const reserve = round(sum([...pots.values()], (v) => v) + other)
   return {
+    shortfalls,
     freeBalances,
     cash,
     emergency: round(emergency),

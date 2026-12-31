@@ -92,11 +92,15 @@ export function MonthReview({ m, book }: { m: string; book: ReturnType<typeof le
   const date = m === current ? today() : shift(m + '-31', 0)
 
   const snapshot = book.snapshot(date)
-  const open = book.events(m, true).filter((e) => !e.booked && e.source !== 'retirement')
+  const open = book
+    .events(m, true)
+    .filter((e) => !e.booked && e.source !== 'retirement' && e.date >= data.startDate)
   const budgets = plan.budgets.filter((x) => x.month === m)
   const lines = [
+    ['Kreditraten', b.credit, b.paid.credit],
+    ['Aus Rücklagen gedeckt', b.funded, b.paidFunded],
     ['Einnahmen', b.income, b.paid.income],
-    ['Fixkosten', b.fixed, b.paid.fixed],
+    ['Fixkosten', b.fixed - b.credit, b.paid.fixed - b.paid.credit],
     ['Variable Ausgaben', b.variable, b.paid.variable],
     ['Sparrate', b.saving, b.paid.saving],
     ['Frei verfügbar', b.free, b.paid.free],

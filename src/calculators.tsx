@@ -1,3 +1,4 @@
+import { planningDay } from './model.ts'
 import { useState } from 'react'
 import { Copy, GitCompareArrows } from 'lucide-react'
 import { type Car, id, newCar, newLoan, today } from './model.ts'
@@ -10,7 +11,7 @@ export function Loans() {
   return (
     <>
       <div className="tools">
-        <Add kind="loans" item={newLoan()} />
+        <Add kind="loans" item={{ ...newLoan(), date: planningDay(data) }} />
       </div>
       <p>
         Der Sollzins wird durch zwölf geteilt. Beim Effektivzins schätzen wir den Monatszins aus dem
@@ -20,6 +21,8 @@ export function Loans() {
       {ledger(data.plan).loans.map((result) => {
         const l = result.loan
         const debt = ledger({ ...data.plan, loans: [l] }).debt(today())
+        const base = schedule({ ...l, extras: [] })
+        const next = result.rows.find((r) => r.date >= planningDay(data))
         return (
           <Section
             key={l.id}
@@ -32,7 +35,14 @@ export function Loans() {
             </p>
             <Metrics
               items={[
-                ['Monatsrate', result.monthly],
+                ['Monatsrate', next?.installment ?? 0],
+                ['Zinsanteil', next?.interest ?? 0],
+                ['Tilgungsanteil', next?.principal ?? 0],
+                ['Zinsersparnis', base.interest - result.interest],
+                [
+                  'Frei nach Kreditende',
+                  result.monthly * (1 - l.redirect.reduce((v, s) => v + s.percent, 0) / 100),
+                ],
                 ['Restschuld', debt],
                 ['Zinskosten', result.interest],
                 ['Gebühren', l.fee],
@@ -40,6 +50,10 @@ export function Loans() {
                 ['Letzte Zahlung', result.rows.at(-1)!.total],
               ]}
             />
+            <p>
+              Vergleich ohne Sondertilgung · Ende {dateLabel(base.last)} ·{' '}
+              {base.rows.length - result.rows.length} Monate früher schuldenfrei
+            </p>
             <details>
               <summary>Tilgungsplan · {result.rows.length} Monate</summary>
               <div className="scroll">
@@ -62,29 +76,33 @@ export function Loans() {
                     </tr>
                   </thead>
                   <tbody>
-                    {result.rows.map((r) => (
-                      <tr key={r.date}>
-                        <td>
-                          {dateLabel(r.date)}{' '}
-                          {r.date <= today() &&
-                            (l.paid.includes(r.date) || r.date <= l.bookedUntil ? ' · Gebucht' : ' · Offen')}
-                        </td>
-                        {[
-                          r.installment,
-                          r.interest,
-                          r.special,
-                          r.final,
-                          r.fee,
-                          r.principal,
-                          r.total,
-                          r.balance,
-                        ].map((n, i) => (
-                          <td key={i}>
-                            <Money value={n} />
+                    {result.rows
+                      .filter((r) => r.date >= data.startDate)
+                      .map((r) => (
+                        <tr key={r.date}>
+                          <td>
+                            {dateLabel(r.date)}{' '}
+                            {r.date <= today() &&
+                              (l.paid.includes(r.date) || r.date <= l.bookedUntil
+                                ? ' · Gebucht'
+                                : ' · Offen')}
                           </td>
-                        ))}
-                      </tr>
-                    ))}
+                          {[
+                            r.installment,
+                            r.interest,
+                            r.special,
+                            r.final,
+                            r.fee,
+                            r.principal,
+                            r.total,
+                            r.balance,
+                          ].map((n, i) => (
+                            <td key={i}>
+                              <Money value={n} />
+                            </td>
+                          ))}
+                        </tr>
+                      ))}
                   </tbody>
                 </table>
               </div>
@@ -102,9 +120,9 @@ export function Cars() {
   const { data, edit, update, go, selectScenario } = useApp()
   const [years, set] = useState('5')
   const [car, choose] = useState<Car>()
-  const [date, setDate] = useState(today())
+  const [date, setDate] = useState(planningDay(data))
   const cars = data.cars
-  const cost = cars.map((c) => carCosts(c, +years))
+  const cost = cars.map((c) => carCosts(c, +years, planningDay(data)))
   return (
     <>
       <div className="tools">
@@ -134,30 +152,52 @@ export function Cars() {
                 </tr>
               </thead>
               <tbody>
-                {(['residual', 'loss', 'finance', 'annual', 'debt', 'total', 'monthly'] as const).map(
-                  (k, i) => (
-                    <tr key={k}>
-                      <th>
-                        {
-                          [
-                            'Restwert',
-                            'Wertverlust',
-                            'Finanzierungskosten',
-                            'Unterhalt pro Jahr',
-                            'Restschuld',
-                            'Gesamtkosten',
-                            'Kosten pro Monat',
-                          ][i]
-                        }
-                      </th>
-                      {cost.map((c, index) => (
-                        <td key={index}>
-                          <Money value={c[k]} />
-                        </td>
-                      ))}
-                    </tr>
-                  ),
-                )}
+                {(
+                  [
+                    'residual',
+                    'loss',
+                    'finance',
+                    'annual',
+                    'once',
+                    'cash',
+                    'debt',
+                    'total',
+                    'monthly',
+                  ] as const
+                ).map((k, i) => (
+                  <tr key={k}>
+                    <th>
+                      {
+                        [
+                          'Restwert',
+                          'Wertverlust',
+                          'Finanzierungskosten',
+                          'Unterhalt pro Jahr',
+                          'Einmalige Kosten',
+                          'Zahlungsabfluss',
+                          'Restschuld',
+                          'Gesamtkosten',
+                          'Kosten pro Monat',
+                        ][i]
+                      }
+                    </th>
+                    {cost.map((c, index) => (
+                      <td key={index}>
+                        <Money value={c[k]} />
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+                {[1, 2, 3, 5, 10].map((y) => (
+                  <tr key={y}>
+                    <th>Gesamtkosten · {y} J.</th>
+                    {cars.map((car) => (
+                      <td key={car.id}>
+                        <Money value={carCosts(car, y, planningDay(data)).total} />
+                      </td>
+                    ))}
+                  </tr>
+                ))}
               </tbody>
             </table>
           </div>
@@ -180,7 +220,7 @@ export function Cars() {
                 ['Listenpreis', c.list],
                 ['Kreditbetrag', loan ? loan.amount - loan.down : 0],
                 ['Kreditrate', loan ? schedule(loan).monthly : 0],
-                ['Kosten über Haltedauer', carCosts(c).total],
+                ['Kosten über Haltedauer', carCosts(c, c.years, planningDay(data)).total],
               ]}
             />
             <div className="tools">
@@ -216,7 +256,7 @@ export function Cars() {
               Startdatum
               <input
                 type="date"
-                min={today()}
+                min={data.startDate}
                 value={date}
                 required
                 onChange={(e) => setDate(e.target.value)}

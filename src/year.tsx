@@ -1,30 +1,40 @@
+import { planningDay } from './model.ts'
 import { useState } from 'react'
-import { today, month, shift, newPayment, sum, round } from './model.ts'
-import { monthRows, ledger } from './finance.ts'
+import { month, shift, newPayment, sum, round } from './model.ts'
+import { monthRows, ledger, outlookPlan } from './finance.ts'
 import { Section, Row, Chart, Metrics, Money, Pager, Add, useApp, periodLabel } from './ui.tsx'
 import { MonthEvents } from './book.tsx'
 
 export function Year() {
   const { data } = useApp()
-  const now = today()
+  const now = planningDay(data)
   const [year, setYear] = useState(now.slice(0, 4))
   const [selected, select] = useState(month(now))
-  const [reference, compare] = useState(String(Number(year) - 1))
+  const [selectedAccount, choose] = useState('')
+  const [compareYears, enableComparison] = useState(false)
+  const [reference, compare] = useState(String(Number(year) + 1))
   const plan = data.plan
   const book = ledger(plan)
-  const months = Array.from({ length: 12 }, (_, i) => month(shift(year + '-01-01', i)))
-  const rows = monthRows(plan, months)
-  const previous = monthRows(
-    plan,
-    months.map((m) => reference + m.slice(4)),
+  const months = Array.from({ length: 12 }, (_, i) => month(shift(year + '-01-01', i))).filter(
+    (m) => m >= month(data.startDate),
   )
+  const projectedPlan = outlookPlan(plan, data.outlook)
+  const rows = monthRows(projectedPlan, months)
+  const previous = compareYears
+    ? monthRows(
+        projectedPlan,
+        Array.from({ length: 12 }, (_, i) => month(shift(reference + '-01-01', i))).filter(
+          (m) => m >= month(data.startDate),
+        ),
+      )
+    : rows
   const compareValues = (rs: typeof rows) => [
     sum(rs, (r) => r.income),
     sum(rs, (r) => r.fixed + r.variable),
     sum(rs, (r) => r.saving),
     sum(rs, (r) => r.paid.saving),
-    round(sum(rs, (r) => r.fixed + r.variable) / 12),
-    rs[11].net - rs[0].net,
+    round(sum(rs, (r) => r.fixed + r.variable) / rs.length),
+    rs.at(-1)!.net - rs[0].net,
   ]
   const labels = [
     'Einnahmen',
@@ -54,14 +64,16 @@ export function Year() {
     ['Zusätzliches Sparpotenzial', (r) => Math.max(0, r.free)],
     ['Frei verfügbar', (r) => r.free],
     ['Ersparnisse', (r) => r.savings],
-    ['Guthaben', (r) => r.cash],
-    ...accounts.map(
-      (a) =>
-        [a.name, (r: (typeof rows)[number]) => r.balances.get(a.id) ?? 0] as [
-          string,
-          (r: (typeof rows)[number]) => number,
-        ],
-    ),
+    ['Guthaben', (r) => (selectedAccount ? (r.balances.get(selectedAccount) ?? 0) : r.cash)],
+    ...accounts
+      .filter((a) => !selectedAccount || a.id === selectedAccount)
+      .map(
+        (a) =>
+          [a.name, (r: (typeof rows)[number]) => r.balances.get(a.id) ?? 0] as [
+            string,
+            (r: (typeof rows)[number]) => number,
+          ],
+      ),
     ['Nettovermögen', (r) => r.net],
   ]
   return (
@@ -73,10 +85,18 @@ export function Year() {
           set={(v) => {
             if (+v >= 1900 && +v <= 8999) {
               setYear(v)
-              select(v + selected.slice(4))
+              select([v + selected.slice(4), month(data.startDate)].sort()[1])
             }
           }}
         />
+        <select aria-label="Konten" value={selectedAccount} onChange={(e) => choose(e.target.value)}>
+          <option value="">Alle Konten</option>
+          {accountList.map((a) => (
+            <option key={a.id} value={a.id}>
+              {a.name}
+            </option>
+          ))}
+        </select>
       </div>
       <p>
         Monatsbudget mit geplanten und verbuchten Zahlungen. Kontostände und Nettovermögen zeigen bis zum
@@ -91,10 +111,13 @@ export function Year() {
           ['Frei verfügbar', sum(rows, (r) => r.free)],
           ['Tatsächlich gespart', values[3]],
           ['Ø Ausgaben pro Monat', values[4]],
-          ...(rows[11].known
+          ...(rows[0].known && rows.at(-1)!.known
+            ? [['Vermögensänderung', values[5]] as [string, number]]
+            : []),
+          ...(rows.at(-1)!.known
             ? ([
-                ['Guthaben im Dezember', rows[11].cash],
-                ['Nettovermögen im Dezember', rows[11].net],
+                ['Guthaben im Dezember', rows.at(-1)!.cash],
+                ['Nettovermögen im Dezember', rows.at(-1)!.net],
               ] as [string, number][])
             : []),
         ]}
@@ -153,39 +176,52 @@ export function Year() {
       <Section
         title={periodLabel(selected)}
         tools={
-          <Add kind="payments" item={{ ...newPayment(), date: selected + '-01', interval: 'Einmalig' }} />
+          <Add
+            kind="payments"
+            item={{
+              ...newPayment(),
+              date: selected === month(data.startDate) ? data.startDate : selected + '-01',
+              interval: 'Einmalig',
+            }}
+          />
         }
       >
         <MonthEvents book={book} m={selected} />
       </Section>
-      <Section title="Jahresvergleich" tools={<Pager period={reference} year set={compare} />}>
-        <div className="scroll">
-          <table>
-            <thead>
-              <tr>
-                <th>Plan</th>
-                <th>{year}</th>
-                <th>{reference}</th>
-                <th>Differenz</th>
-              </tr>
-            </thead>
-            <tbody>
-              {labels.map((label, i) => {
-                const a = i !== 5 || (rows[0].known && rows[11].known)
-                const b = i !== 5 || (previous[0].known && previous[11].known)
-                return (
-                  <tr key={label}>
-                    <th>{label}</th>
-                    <td>{a ? <Money value={values[i]} /> : '–'}</td>
-                    <td>{b ? <Money value={prior[i]} /> : '–'}</td>
-                    <td>{a && b ? <Money value={values[i] - prior[i]} /> : '–'}</td>
-                  </tr>
-                )
-              })}
-            </tbody>
-          </table>
-        </div>
-      </Section>
+      <label className="check">
+        <input type="checkbox" checked={compareYears} onChange={(e) => enableComparison(e.target.checked)} />
+        Jahre vergleichen
+      </label>
+      {compareYears && (
+        <Section title="Jahresvergleich" tools={<Pager period={reference} year set={compare} />}>
+          <div className="scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th>Plan</th>
+                  <th>{year}</th>
+                  <th>{reference}</th>
+                  <th>Differenz</th>
+                </tr>
+              </thead>
+              <tbody>
+                {labels.map((label, i) => {
+                  const a = i !== 5 || (rows[0].known && rows.at(-1)!.known)
+                  const b = i !== 5 || (previous[0].known && previous.at(-1)!.known)
+                  return (
+                    <tr key={label}>
+                      <th>{label}</th>
+                      <td>{a ? <Money value={values[i]} /> : '–'}</td>
+                      <td>{b ? <Money value={prior[i]} /> : '–'}</td>
+                      <td>{a && b ? <Money value={values[i] - prior[i]} /> : '–'}</td>
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
+          </div>
+        </Section>
+      )}
     </>
   )
 }

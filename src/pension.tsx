@@ -1,3 +1,4 @@
+import { planningDay, index } from './model.ts'
 import { useState } from 'react'
 import { type Plan, newRetirement, today, profile, month, shift } from './model.ts'
 import { retirementDate, monthsToAge } from './retirement.ts'
@@ -72,8 +73,9 @@ export function Pension() {
   const { data, edit, update } = useApp()
   const { plan } = data
   const snap = ledger(plan).snapshot(today())
-  const rows = forecast(plan, monthsToAge(plan, plan.profile.horizon))
-  const retirement = rows[monthsToAge(plan) - 1]
+  const offset = Math.max(0, index(planningDay(data)) - index(today()))
+  const rows = forecast(plan, Math.max(offset + 1, monthsToAge(plan, plan.profile.horizon))).slice(offset)
+  const retirement = rows[Math.max(0, monthsToAge(plan) - offset - 1)]
   const last = rows.at(-1)!
   const need = plan.profile.need * (1 + plan.profile.inflation / 100) ** ((monthsToAge(plan) - 1) / 12)
   return (

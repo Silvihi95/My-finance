@@ -27,7 +27,7 @@ import {
   ShoppingBag,
   Printer,
 } from 'lucide-react'
-import { type Data, empty, today, newPayment } from './model.ts'
+import { type Data, empty, today, newPayment, planningDay } from './model.ts'
 import { context, type Editor, dateLabel } from './ui.tsx'
 import { Dashboard, Assets, Pots } from './dashboard.tsx'
 import { Calendar, Book, Business } from './book.tsx'
@@ -135,7 +135,18 @@ function App({ initial }: { initial: Data }) {
     save(next).catch(() => warn('Speichern fehlgeschlagen. Bitte exportiere deine Daten.'))
   }
   function examples() {
-    set(data.demo ? real : { ...demo(), dark: data.dark, private: data.private, chart: data.chart })
+    set(
+      data.demo
+        ? real
+        : {
+            ...demo(),
+            dark: data.dark,
+            private: data.private,
+            chart: data.chart,
+            startDate: data.startDate,
+            asOf: data.asOf,
+          },
+    )
     selectScenario('')
     go('Übersicht')
   }
@@ -193,7 +204,8 @@ function App({ initial }: { initial: Data }) {
               {page}
             </h1>
             <small>
-              {dateLabel(day, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}
+              {dateLabel(day, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}{' '}
+              {' · Planung ab ' + dateLabel(data.startDate)}
             </small>
           </div>
           <button
@@ -256,7 +268,10 @@ function App({ initial }: { initial: Data }) {
                 key={type}
                 onClick={() => {
                   showQuick(false)
-                  edit({ kind: 'payments', item: { ...newPayment(), type, fixed: type === 'Ausgabe' } })
+                  edit({
+                    kind: 'payments',
+                    item: { ...newPayment(), date: planningDay(data), type, fixed: type === 'Ausgabe' },
+                  })
                 }}
               >
                 {type === 'Rücklage' ? 'Sparrate' : type}

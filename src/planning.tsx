@@ -1,3 +1,4 @@
+import { planningDay, index } from './model.ts'
 import { useState } from 'react'
 import { Copy, Plus, Trash2 } from 'lucide-react'
 import {
@@ -15,7 +16,7 @@ import {
 } from './model.ts'
 import { monthsToAge } from './retirement.ts'
 import { Profile } from './pension.tsx'
-import { forecast, contribution } from './finance.ts'
+import { planForecast, contribution } from './finance.ts'
 import {
   Add,
   Chart,
@@ -51,6 +52,8 @@ const fields = {
 }
 type Key = keyof typeof fields
 function Duration({ value, set, plan }: { value: number; set: (n: number) => void; plan: Plan }) {
+  const { data } = useApp()
+  const offset = index(planningDay(data)) - index(today())
   return (
     <label className="duration">
       Monate · 1 bis 1440
@@ -61,26 +64,37 @@ function Duration({ value, set, plan }: { value: number; set: (n: number) => voi
         value={value || ''}
         onChange={(e) => set(Math.min(1440, Math.max(0, Math.floor(+e.target.value))))}
       />
-      <button onClick={() => set(monthsToAge(plan))}>Bis Rentenbeginn</button>
-      <button onClick={() => set(monthsToAge(plan, plan.profile.horizon))}>
+      <button onClick={() => set(Math.max(1, monthsToAge(plan) - offset))}>Bis Rentenbeginn</button>
+      <button onClick={() => set(Math.max(1, monthsToAge(plan, plan.profile.horizon) - offset))}>
         Bis Alter {plan.profile.horizon}
       </button>
     </label>
   )
 }
 export function Forecast() {
-  const { data } = useApp()
+  const { data, update } = useApp()
   const [n, set] = useState(24)
-  const rows = forecast(data.plan, n || 1)
+  const rows = planForecast(data, n || 1)
   const last = rows.at(-1)!
   return (
     <>
       <div className="tools">
         <Duration value={n} set={set} plan={data.plan} />
+        <label>
+          Prognoseumfang
+          <select
+            value={data.outlook}
+            onChange={(e) => update({ ...data, outlook: e.target.value as typeof data.outlook })}
+          >
+            <option>Bestätigt</option>
+            <option value="Erwartet">Mit erwarteten Beträgen</option>
+            <option value="Alle">Mit hypothetischen Beträgen</option>
+          </select>
+        </label>
         <small>Bis {dateLabel(last.date)}</small>
       </div>
       <p>
-        Die Schätzung beginnt im laufenden Monat und enthält offene, erwartete und hypothetische Zahlungen.
+        Die Schätzung beginnt im Planungsmonat und enthält offene, erwartete und hypothetische Zahlungen.
         Rücklagen sind Teil des Guthabens.
       </p>
       <Metrics
@@ -196,7 +210,7 @@ function Details({ scenario: s }: { scenario: Scenario }) {
               ? dateLabel(item.date) + ('end' in item && item.end ? ' bis ' + dateLabel(item.end) : '')
               : 'Monatliche Einzahlung'
           }
-          amount={'target' in item ? contribution(item, month(today())) : item.amount}
+          amount={'target' in item ? contribution(item, month(planningDay(data))) : item.amount}
           click={() => edit({ kind, item, scenario: s.id })}
         >
           {more}
@@ -209,6 +223,7 @@ function Details({ scenario: s }: { scenario: Scenario }) {
 export function Scenarios() {
   const { data, update, active, selectScenario } = useApp()
   const [n, set] = useState(24)
+  const [account, setAccount] = useState('')
   const [k, metric] = useState<Key>('net')
   const [difference, showDifference] = useState(false)
   const [hidden, hide] = useState<string[]>([])
@@ -216,7 +231,7 @@ export function Scenarios() {
   const current = data.scenarios.find((s) => s.id === active) || data.scenarios[0]
   const all = [{ ...data.plan, name: 'Aktueller Plan', id: '' }, ...data.scenarios]
   const visible = all.filter((p) => !hidden.includes(p.id))
-  const result = visible.map((p) => forecast(p, n || 1))
+  const result = visible.map((p) => planForecast(data, n || 1, p))
   const last = result.map((rows) => rows.at(-1)!)
   const baseline = last[0]
   const delta = (i: number, value: number) => (difference && i > 0 ? value : 0)
@@ -258,10 +273,26 @@ export function Scenarios() {
             </label>
           ))}
         </div>
+        <label>
+          Kontovergleich
+          <select value={account} onChange={(e) => setAccount(e.target.value)}>
+            <option value="">Gesamtansicht</option>
+            {data.plan.assets.map((a) => (
+              <option key={a.id} value={a.id}>
+                {a.name}
+              </option>
+            ))}
+          </select>
+        </label>
         <Chart
           estimated={result[0].map(() => true)}
           dates={result[0].map((r) => r.date)}
-          series={visible.map((p, i) => ({ name: p.name, values: result[i].map((r) => r[k]) }))}
+          series={visible.map((p, i) => ({
+            name: p.name,
+            values: result[i].map((r) =>
+              account ? (r.balances.get(account) ?? r.assetBalances.get(account) ?? 0) : r[k],
+            ),
+          }))}
         />
         {last.length > 1 && (
           <label className="check">
@@ -289,6 +320,31 @@ export function Scenarios() {
                   {last.map((r, i) => (
                     <td key={i}>
                       <Money value={r[key] - delta(i, baseline[key])} />
+                    </td>
+                  ))}
+                </tr>
+              ))}
+              {data.plan.assets.map((a) => (
+                <tr key={a.id}>
+                  <th>{a.name}</th>
+                  {last.map((r, i) => (
+                    <td key={i}>
+                      <Money
+                        value={
+                          (r.balances.get(a.id) ?? r.assetBalances.get(a.id) ?? 0) -
+                          delta(i, baseline.balances.get(a.id) ?? baseline.assetBalances.get(a.id) ?? 0)
+                        }
+                      />
+                    </td>
+                  ))}
+                </tr>
+              ))}
+              {data.plan.pots.map((p) => (
+                <tr key={p.id}>
+                  <th>Spartopf · {p.name}</th>
+                  {last.map((r, i) => (
+                    <td key={i}>
+                      <Money value={(r.pots.get(p.id) ?? 0) - delta(i, baseline.pots.get(p.id) ?? 0)} />
                     </td>
                   ))}
                 </tr>

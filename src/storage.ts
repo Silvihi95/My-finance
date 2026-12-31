@@ -4,7 +4,9 @@ import { schedule } from './loans.ts'
 export function validate(raw: unknown) {
   const legacy = typeof raw === 'object' && raw !== null && 'version' in raw && raw.version === 1
   const previous = typeof raw === 'object' && raw !== null && 'version' in raw && raw.version === 2
-  const data = database.parse(legacy || previous ? { ...raw, version: 3 } : raw)
+  const third = typeof raw === 'object' && raw !== null && 'version' in raw && raw.version === 3
+  const data = database.parse(legacy || previous || third ? { ...raw, version: 4 } : raw)
+  if (data.asOf && data.asOf < data.startDate) throw Error('Stichtag vor Planungsbeginn')
   for (const p of [data.plan, ...data.scenarios]) {
     if (legacy) {
       for (const entry of [...p.assets, ...p.loans, ...p.payments]) entry.bookedUntil = today()
@@ -40,7 +42,7 @@ export function validate(raw: unknown) {
     if (new Set(list.map((x) => x.id)).size !== list.length) throw Error('Doppelte Einträge')
   }
   if (
-    [...data.cars, ...data.purchases].some(
+    [...data.cars, ...data.purchases, ...data.purchases.flatMap((p) => p.sources)].some(
       (c) => c.account && !data.plan.assets.some((a) => a.id === c.account && a.type === 'Guthaben'),
     )
   )
@@ -49,10 +51,39 @@ export function validate(raw: unknown) {
 }
 export function checkLinks(p: Plan) {
   const accounts = new Set(p.assets.filter((a) => a.type === 'Guthaben').map((a) => a.id))
-  const entries = [...p.loans, ...p.assets, ...p.jobs, ...p.pots, ...p.payments, ...p.retirement]
+  const entries = [
+    ...p.loans,
+    ...p.assets,
+    ...p.jobs,
+    ...p.pots,
+    ...p.payments,
+    ...p.retirement,
+    ...p.loans.flatMap((l) => l.redirect),
+    ...p.payments.flatMap((x) => x.shares),
+    { account: p.businessAccount },
+  ]
   if (entries.some((e) => e.account && !accounts.has(e.account)))
     throw Error('Das Konto ist noch verknüpft. Ändere zuerst die Zuordnung.')
+  for (const g of p.goals)
+    if (
+      (g.pot && !p.pots.some((x) => x.id === g.pot)) ||
+      (g.account && !p.assets.some((a) => a.id === g.account))
+    )
+      throw Error('Das Ziel ist noch mit einem Konto oder Spartopf verknüpft.')
   for (const entry of p.payments) {
+    if (
+      entry.type === 'Wertpapierkauf' &&
+      (!entry.account ||
+        !p.assets.some(
+          (a) =>
+            ['Wertpapierdepot', 'Aktien'].includes(a.type) &&
+            a.id === entry.destination &&
+            a.date <= entry.date,
+        ))
+    )
+      throw Error('Bitte ein Konto und ein Depot zum Kaufdatum auswählen.')
+    if (entry.shares.some((s) => p.assets.find((a) => a.id === s.account)!.date > entry.date))
+      throw Error('Ein Zielkonto beginnt erst nach diesem Termin.')
     const { type, allocation, destination, account } = entry
     const transfer = type === 'Umbuchung'
     if (entry.pot && !p.pots.some((x) => x.id === entry.pot)) throw Error('Der Spartopf ist noch verknüpft.')

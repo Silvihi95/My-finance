@@ -1,5 +1,7 @@
 import {
   type Plan,
+  type Data,
+  planningDay,
   type Purchase,
   type Goal,
   type Scenario,
@@ -11,20 +13,22 @@ import {
   newPayment,
   id,
 } from './model.ts'
-import { forecast, ledger } from './finance.ts'
+import { forecast, ledger, atDate, planForecast } from './finance.ts'
 import { requiredRate } from './savings.ts'
 import { schedule } from './loans.ts'
 
-export function goalProgress(plan: Plan, g: Goal, rows = forecast(plan, 120)) {
-  const now = today()
-  const snap = ledger(plan).snapshot(now)
+export function goalProgress(plan: Plan, g: Goal, rows = forecast(plan, 120), data?: Data) {
+  const now = data ? planningDay(data) : today()
+  const snap = data ? atDate({ ...data, plan, actual: false }).snap : ledger(plan).snapshot(now)
   const studies = plan.payments.filter(
     (p) => ['Studium', 'Studiengebühren'].includes(p.category) && p.type === 'Ausgabe',
   )
   const outstanding = (date: string) =>
     studies.filter((p) => (p.interval === 'Einmalig' ? p.date > date : !p.end || p.end > date)).length
   const reverse = g.type === 'Schuldenfrei' || g.type === 'Studienende'
-  const value = (r: Omit<typeof snap, 'other'>, date: string) => {
+  const value = (r: Omit<typeof snap, 'other' | 'holdings'>, date: string) => {
+    if (g.pot) return r.pots.get(g.pot) ?? 0
+    if (g.account) return r.balances.get(g.account) ?? r.assetBalances.get(g.account) ?? 0
     switch (g.type) {
       case 'Schuldenfrei':
         return r.debt
@@ -77,7 +81,17 @@ export function purchasePlan(plan: Plan, p: Purchase, date = p.date): Scenario {
       category: 'Verkauf',
       fixed: false,
     })
-  if (p.capital + p.sale)
+  if (p.sources?.length) {
+    for (const source of p.sources)
+      copy.payments.push({
+        ...newPayment(),
+        ...base,
+        account: source.account,
+        amount: source.amount,
+        fixed: false,
+      })
+    if (p.sale) copy.payments.push({ ...newPayment(), ...base, amount: p.sale, fixed: false })
+  } else if (p.capital + p.sale)
     copy.payments.push({ ...newPayment(), ...base, amount: round(p.capital + p.sale), fixed: false })
   if (p.running)
     copy.payments.push({ ...newPayment(), ...base, interval: 'Monatlich', amount: p.running, fixed: true })
@@ -89,6 +103,7 @@ export function purchasePlan(plan: Plan, p: Purchase, date = p.date): Scenario {
       amount: financed,
       months: p.months,
       monthly: p.monthly,
+      balloon: p.balloon || 0,
       rate: p.rate,
       date: shift(date, 1),
       start: date,
@@ -96,25 +111,29 @@ export function purchasePlan(plan: Plan, p: Purchase, date = p.date): Scenario {
     })
   return { ...copy, id: id(), name: (p.name + ' · ' + date).slice(0, 100) }
 }
-export function purchaseCheck(plan: Plan, p: Purchase) {
-  const now = today()
+export function purchaseCheck(plan: Plan, p: Purchase, data?: Data) {
+  const now = data ? planningDay(data) : today()
   const offset = Math.max(0, index(p.date) - index(now))
   const scenario = purchasePlan(plan, p)
   const loan = scenario.loans.length > plan.loans.length ? scenario.loans.at(-1) : undefined
   const rate = loan ? schedule(loan).monthly : 0
-  const base = forecast(plan, Math.max(121, offset + 13))
-  const simulated = forecast(scenario, offset + 13)
+  const project = (plan: Plan, n: number) => (data ? planForecast(data, n, plan) : forecast(plan, n))
+  const base = project(plan, Math.max(121, offset + 13))
+  const simulated = project(scenario, Math.max(120, offset + 13))
   const after = simulated[offset]
   const last = simulated[offset + 12]
   const enough = (m: number) =>
     base[m].available >= p.capital &&
     base[m].emergency >= p.reserve &&
     base[m + 1].free >= p.free + rate + p.running &&
-    (!p.account || (base[m].freeBalances.get(p.account) ?? 0) >= p.capital)
+    (p.sources?.length
+      ? p.sources.every((s) => (base[m].freeBalances.get(s.account) ?? 0) >= s.amount)
+      : !p.account || (base[m].freeBalances.get(p.account) ?? 0) >= p.capital)
   const first = base.slice(0, 120).findIndex((_, i) => enough(i))
   return {
     scenario,
     after,
+    recovery: simulated.slice(offset).find((r) => r.emergency >= p.reserve)?.date,
     last,
     rate,
     base: base[offset],
@@ -123,8 +142,8 @@ export function purchaseCheck(plan: Plan, p: Purchase) {
     first: first < 0 ? '' : shift(now, first),
     goalImpact: plan.goals.map((g) => ({
       g,
-      before: goalProgress(plan, g, base).reached,
-      after: goalProgress(scenario, g, simulated).reached,
+      before: goalProgress(plan, g, base, data).reached,
+      after: goalProgress(scenario, g, simulated, data).reached,
     })),
   }
 }
