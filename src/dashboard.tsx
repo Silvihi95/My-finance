@@ -4,6 +4,7 @@ import { Milestones } from './goals.tsx'
 import { notice } from './contracts.tsx'
 import { Reconcile } from './monthly.tsx'
 import { UnassignedBookings } from './unassigned.tsx'
+import { wealthTitle } from './funding.ts'
 import { potRate } from './savings.ts'
 import { useState, type ReactNode } from 'react'
 import {
@@ -254,6 +255,9 @@ export function Dashboard() {
             </button>
           ))}
         </div>
+        {m.wealthPurchases > 0 && (
+          <Row title={wealthTitle} detail="" amount={-m.wealthPurchases} click={() => go('Haushaltsbuch')} />
+        )}
       </div>
     ),
     Konten: (

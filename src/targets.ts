@@ -81,18 +81,20 @@ export function purchasePlan(plan: Plan, p: Purchase, date = p.date): Scenario {
       category: 'Verkauf',
       fixed: false,
     })
-  if (p.sources?.length) {
-    for (const source of p.sources)
-      copy.payments.push({
-        ...newPayment(),
-        ...base,
-        account: source.account,
-        amount: source.amount,
-        fixed: false,
-      })
-    if (p.sale) copy.payments.push({ ...newPayment(), ...base, amount: p.sale, fixed: false })
-  } else if (p.capital + p.sale)
-    copy.payments.push({ ...newPayment(), ...base, amount: round(p.capital + p.sale), fixed: false })
+  if (p.capital + p.sale) {
+    const sources = p.sources?.length
+      ? p.sources
+      : p.account && p.capital
+        ? [{ account: p.account, amount: p.capital }]
+        : []
+    copy.payments.push({
+      ...newPayment(),
+      ...base,
+      amount: round(p.capital + p.sale),
+      funding: sources.map((source) => ({ type: 'Sparguthaben', ...source })),
+      fixed: false,
+    })
+  }
   if (p.running)
     copy.payments.push({ ...newPayment(), ...base, interval: 'Monatlich', amount: p.running, fixed: true })
   if (financed > 0)

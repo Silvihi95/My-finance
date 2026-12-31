@@ -1,5 +1,6 @@
 import { database, today, defaultPurpose, type Data, type Plan } from './model.ts'
 import { schedule } from './loans.ts'
+import { fundingAccount, purchaseLoan } from './funding.ts'
 
 export function validate(raw: unknown) {
   const legacy = typeof raw === 'object' && raw !== null && 'version' in raw && raw.version === 1
@@ -77,6 +78,19 @@ export function checkLinks(p: Plan) {
     )
       throw Error('Das Ziel ist noch mit einem Konto oder Spartopf verknüpft.')
   for (const entry of p.payments) {
+    for (const part of entry.funding) {
+      const source = p.assets.find((a) => a.id === fundingAccount(p, part) && a.type === 'Guthaben')
+      if (!source || source.date > entry.date)
+        throw Error('Das Finanzierungskonto fehlt oder beginnt zu spät.')
+      if (part.type === 'Rücklagen') {
+        const pot = p.pots.find((pot) => pot.id === part.pot)!
+        if (pot.start > entry.date) throw Error('Der Spartopf beginnt erst nach der Ausgabe.')
+      }
+    }
+    if (entry.funding.length) {
+      const credit = purchaseLoan(entry)
+      if (credit) schedule(credit)
+    }
     if (
       entry.type === 'Wertpapierkauf' &&
       (!entry.account ||

@@ -11,6 +11,7 @@ import { download } from './storage.ts'
 import {
   Add,
   Metrics,
+  Money,
   Section,
   Row,
   Select,
@@ -23,6 +24,7 @@ import {
 } from './ui.tsx'
 import { PaymentIcon } from './dashboard.tsx'
 import { needsAssignment, transferTarget } from './assignment.ts'
+import { allocation, fundingAccount, fundingLabels, wealthTitle } from './funding.ts'
 
 export function Book() {
   const { data, edit, update } = useApp()
@@ -43,10 +45,12 @@ export function Book() {
             ? needsAssignment(data.plan, p)
             : p.account === account ||
               p.destination === account ||
+              p.funding.some((part) => fundingAccount(data.plan, part) === account) ||
               transferTarget(data.plan, p) === account)) &&
         (p.name + ' ' + p.category).toLowerCase().includes(search.toLowerCase()),
     )
     .sort((a, b) => b.date.localeCompare(a.date))
+  const fromWealth = list.filter((p) => allocation(p).wealth > 0)
   return (
     <>
       <div className="tools">
@@ -86,14 +90,13 @@ export function Book() {
           ...data.plan.assets
             .filter((a) => a.type === 'Guthaben' && b.balances.has(a.id))
             .map((a) => [a.name + ' · Monatsende', b.balances.get(a.id)!] as [string, number]),
-          ['Zahlungssaldo', b.actual],
         ]}
       />
       {!b.known && <p>Für diesen Monat fehlen historische Kontostände.</p>}
       <Section title="Buchungen">
         <p>
           Das Monatsbudget enthält geplante Beträge und verteilt regelmäßige Beträge gleichmäßig. Der
-          Zahlungssaldo zeigt die verbuchten Fälligkeiten inklusive Krediten, Verkäufen und Nebengewerbe.
+          Zahlungsstrom enthält die vollständigen verbuchten Zahlungen.
         </p>
         <div className="tools">
           <label className="search">
@@ -132,41 +135,78 @@ export function Book() {
             ]}
           />
         </div>
-        {list.map((p) => (
-          <Row
-            key={p.id}
-            title={p.name}
-            detail={[
-              p.category,
-              p.interval,
-              dateLabel(occurrence(p, m)),
-              p.end && 'bis ' + dateLabel(p.end),
-              p.status,
-              isBooked(p, occurrence(p, m)) ? 'Gebucht' : 'Geplant',
-              data.plan.assets.find((a) => a.id === p.account)?.name || 'Ohne Zuordnung',
-              data.plan.assets.find((a) => a.id === transferTarget(data.plan, p))?.name,
-            ]
-              .filter(Boolean)
-              .join(' · ')}
-            amount={
-              p.correction
-                ? p.correction.after - p.correction.before
-                : (p.type === 'Ausgabe' ? -1 : 1) * paymentAmount(p, m)
-            }
-            icon={<PaymentIcon category={p.category} />}
-            click={() =>
-              edit({
-                kind: 'payments',
-                item: p,
-                occurrence: p.interval === 'Einmalig' ? undefined : occurrence(p, m),
-              })
-            }
-          >
-            {more}
-          </Row>
-        ))}
+        {list
+          .filter((p) => !fromWealth.includes(p))
+          .map((p) => (
+            <Row
+              key={p.id}
+              title={p.name}
+              detail={[
+                p.category,
+                p.interval,
+                dateLabel(occurrence(p, m)),
+                p.end && 'bis ' + dateLabel(p.end),
+                p.status,
+                isBooked(p, occurrence(p, m)) ? 'Gebucht' : 'Geplant',
+                p.funding.length
+                  ? fundingLabels.Kredit
+                  : data.plan.assets.find((a) => a.id === p.account)?.name || 'Ohne Zuordnung',
+                data.plan.assets.find((a) => a.id === transferTarget(data.plan, p))?.name,
+              ]
+                .filter(Boolean)
+                .join(' · ')}
+              amount={
+                p.correction
+                  ? p.correction.after - p.correction.before
+                  : (p.type === 'Ausgabe' ? -1 : 1) * paymentAmount(p, m)
+              }
+              icon={<PaymentIcon category={p.category} />}
+              click={() =>
+                edit({
+                  kind: 'payments',
+                  item: p,
+                  occurrence: p.interval === 'Einmalig' ? undefined : occurrence(p, m),
+                })
+              }
+            >
+              {more}
+            </Row>
+          ))}
         {!list.length && <Empty text="Keine passenden Buchungen." />}
       </Section>
+      {fromWealth.length > 0 && (
+        <Section title={wealthTitle}>
+          {fromWealth.map((p) => {
+            const { parts, budget, wealth } = allocation({ ...p, amount: paymentAmount(p, m) })
+            const detail = parts.map((part) => {
+              const account = data.plan.assets.find((a) => a.id === fundingAccount(data.plan, part))
+              return part.type === 'Rücklagen'
+                ? data.plan.pots.find((pot) => pot.id === part.pot)?.name
+                : part.type === 'Kredit'
+                  ? fundingLabels.Kredit
+                  : account?.name
+            })
+            return (
+              <Row
+                key={p.id}
+                title={p.name}
+                detail={[dateLabel(p.date), isBooked(p, p.date) ? 'Gebucht' : 'Geplant', ...detail].join(
+                  ' · ',
+                )}
+                amount={-wealth}
+                click={() => edit({ kind: 'payments', item: p })}
+              >
+                {budget !== 0 || parts.some((part) => part.type === 'Kredit') ? (
+                  <small>
+                    Gesamt <Money value={paymentAmount(p, m)} />
+                  </small>
+                ) : null}
+                {more}
+              </Row>
+            )
+          })}
+        </Section>
+      )}
       <MonthReview key={m} m={m} book={book} />
       <BudgetRing plan={outlookPlan(data.plan, data.outlook)} m={m} />
     </>
@@ -251,13 +291,18 @@ export function MonthEvents({
     else if (r) edit({ kind: 'retirement', item: r })
   }
   function pay(id: string, date: string) {
+    const rows = book.loans.find((x) => x.loan.id === id)!.rows
+    const paid = rows.filter((r) => r.date <= date).map((r) => r.date)
+    const payments = plan.payments.map((p) =>
+      p.id !== id
+        ? p
+        : { ...p, funding: p.funding.map((part) => (part.type === 'Kredit' ? { ...part, paid } : part)) },
+    )
     const loans = plan.loans.map((l) => {
       if (l.id !== id) return l
-      const rows = book.loans.find((x) => x.loan.id === id)!.rows
-      const paid = rows.filter((r) => r.date <= date).map((r) => r.date)
       return { ...l, paid, bookedUntil: '', booked: l.payout ? true : l.booked }
     })
-    update({ ...data, plan: { ...plan, loans } })
+    update({ ...data, plan: { ...plan, payments, loans } })
   }
   return (
     <>
@@ -281,7 +326,9 @@ export function MonthEvents({
               e.type === 'Umbuchung' ? 'Umbuchung' : e.category,
               e.status,
               e.booked ? 'Gebucht' : 'Geplant',
-              plan.assets.find((a) => a.id === e.account)?.name || 'Ohne Zuordnung',
+              e.funding.length
+                ? e.funding.map((part) => fundingLabels[part.type]).join(' · ')
+                : plan.assets.find((a) => a.id === e.account)?.name || 'Ohne Zuordnung',
               ['Umbuchung', 'Rücklage', 'Entnahme'].includes(e.type) &&
                 plan.assets.find(
                   (a) => a.id === (e.destination || plan.pots.find((x) => x.id === e.pot)?.account),
@@ -295,16 +342,20 @@ export function MonthEvents({
           >
             {more}
           </Row>
-          {e.source === 'loan' && e.date <= today() && !e.booked && (
-            <button
-              onClick={() => {
-                if (confirm('Alle Kreditraten bis ' + dateLabel(e.date) + ' als erfolgt verbuchen?'))
-                  pay(e.id, e.date)
-              }}
-            >
-              Bis hier verbuchen
-            </button>
-          )}
+          {e.source === 'loan' &&
+            e.date <= today() &&
+            !e.booked &&
+            (!plan.payments.some((p) => p.id === e.id) ||
+              plan.payments.some((p) => p.id === e.id && isBooked(p, p.date))) && (
+              <button
+                onClick={() => {
+                  if (confirm('Alle Kreditraten bis ' + dateLabel(e.date) + ' als erfolgt verbuchen?'))
+                    pay(e.id, e.date)
+                }}
+              >
+                Bis hier verbuchen
+              </button>
+            )}
           {e.source === 'payment' && !e.booked && (
             <div className="tools">
               {e.status !== 'Bestätigt' && (

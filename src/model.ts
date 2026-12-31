@@ -254,6 +254,27 @@ export const asset = z
     sale: money,
   })
   .refine((a) => !a.end || a.end >= a.date, 'Verkauf vor dem Startdatum')
+const funding = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('Sparguthaben'), account: name, amount: money.positive().optional() }),
+  z.object({ type: z.literal('Rücklagen'), pot: name, amount: money.positive().optional() }),
+  z.object({
+    type: z.literal('Kredit'),
+    account: name,
+    amount: money.positive().optional(),
+    months: z.number().int().min(1).max(600),
+    rate: rate.min(0),
+    paid: z.array(date).default([]),
+  }),
+])
+
+export function share(p: { amount: number; split: string; share: number }) {
+  return p.split === 'Prozent'
+    ? round((p.amount * p.share) / 100)
+    : p.split === 'Festbetrag'
+      ? p.share
+      : p.amount
+}
+
 export const payment = z
   .object({
     ...base,
@@ -281,9 +302,18 @@ export const payment = z
     correction: z.object({ before: z.number(), after: z.number() }).optional(),
     original: account,
     planned: money.optional(),
+    funding: z.array(funding).default([]),
   })
   .refine(uniqueMonths, 'Pro Monat ist eine Änderung möglich.')
   .refine((p) => p.amount > 0 || p.type === 'Abgleich', 'Bitte einen positiven Betrag angeben.')
+  .refine((p) => {
+    if (!p.funding.length) return true
+    if (p.type !== 'Ausgabe' || p.interval !== 'Einmalig' || p.pot || !share(p)) return false
+    if (p.funding.filter((part) => part.type === 'Kredit').length > 1) return false
+    if (p.funding.length > 1 && p.funding.some((part) => part.amount === undefined)) return false
+    const total = sum(p.funding, (part) => part.amount ?? share(p))
+    return total <= share(p) && (total === share(p) || Boolean(p.account))
+  }, 'Die Finanzierung muss deinen Anteil abdecken. Wähle für den Rest ein Konto und prüfe die Teilbeträge.')
   .refine(
     (p) =>
       validShares(p.shares) &&
@@ -569,6 +599,7 @@ export const newLoan = (): Loan => ({
   payout: false,
 })
 export const newPayment = (): Payment => ({
+  funding: [],
   shares: [],
   fee: 0,
   intervalMonths: 1,

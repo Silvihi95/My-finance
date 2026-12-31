@@ -8,6 +8,7 @@ import { Add, Metrics, Section, Select, Money, Empty, dateLabel, Modal, useApp }
 
 export function Loans() {
   const { data, edit } = useApp()
+  const book = ledger(data.plan)
   return (
     <>
       <div className="tools">
@@ -18,16 +19,25 @@ export function Loans() {
         Jahresfaktor. Gebühren und Zahlungszeitpunkte können vom Vertrag abweichen. Die letzte Rate gleicht
         Rundungsdifferenzen aus.
       </p>
-      {ledger(data.plan).loans.map((result) => {
+      {book.loans.map((result) => {
         const l = result.loan
-        const debt = ledger({ ...data.plan, loans: [l] }).debt(today())
+        const purchase = data.plan.payments.find((p) => p.id === l.id)
+        const debt = book.debt(today(), false, l.id)
         const base = schedule({ ...l, extras: [] })
         const next = result.rows.find((r) => r.date >= planningDay(data))
         return (
           <Section
             key={l.id}
             title={l.name}
-            tools={<button onClick={() => edit({ kind: 'loans', item: l })}>Bearbeiten</button>}
+            tools={
+              <button
+                onClick={() =>
+                  edit(purchase ? { kind: 'payments', item: purchase } : { kind: 'loans', item: l })
+                }
+              >
+                {purchase ? 'Anschaffung bearbeiten' : 'Bearbeiten'}
+              </button>
+            }
           >
             <p>
               {l.type} · {l.rate.toLocaleString('de-DE')} % {l.interest} · Schuldenfrei am{' '}
@@ -110,7 +120,7 @@ export function Loans() {
           </Section>
         )
       })}
-      {!data.plan.loans.length && (
+      {!book.loans.length && (
         <Empty text="Lege einen Kredit an, um Raten und Sondertilgungen zu berechnen." />
       )}
     </>

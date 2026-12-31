@@ -52,6 +52,10 @@ Für eine jährliche Rücklage einen Spartopf mit automatischer Rate, Beginn, F�
 
 ## Finanzierung und Planung
 
+Bei einer **einmaligen Ausgabe** wählst du unter **Finanzierungsquelle** das Monatsbudget, ein Sparkonto, einen Spartopf, einen Kredit oder eine Kombination. Die Teilbeträge beziehen sich auf deinen eigenen Anteil. Ein Restbetrag belastet das Monatsbudget. Unter **Einmalige Anschaffungen aus Vermögen** siehst du die Entnahmen aus Sparkonten und Rücklagen. Der tatsächliche Zahlungsstrom enthält den gesamten verbuchten Kaufbetrag.
+
+Für den Kreditanteil werden Laufzeit, Sollzins und Ratenkonto erfasst. Der Kredit finanziert den Kauf direkt. Die erste Rate ist im Folgemonat fällig. Im Finanzkalender kannst du fällige Raten verbuchen. Für eine kombinierte Anschaffung lassen sich mehrere Konten und Spartöpfe sowie ein Kredit auswählen.
+
 Kredite können eine jährliche Sondertilgungsgrenze und eine Ablösegebühr enthalten. Die Grenze gilt pro Kalenderjahr für Teiltilgungen. Eine vollständige Ablösung kann separat geplant werden. Die freigewordene Rate kann ab dem Folgemonat prozentual auf Sparkonten verteilt werden. Der Tilgungsplan zeigt die Zinsersparnis gegenüber dem Verlauf ohne Sondertilgungen.
 
 Für Fahrzeuge können zusätzliche Kosten mit Fälligkeit, bestehende Restschulden und Sondertilgungen erfasst werden. Die wirtschaftlichen Gesamtkosten berücksichtigen Wertverlust, Zinsen, Gebühren und Unterhalt. Der Zahlungsabfluss erfasst stattdessen Eigenkapital und Kreditraten sowie laufende und einmalige Kosten. Die Schätzung zeigt 1, 2, 3, 5 und 10 Jahre.

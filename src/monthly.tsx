@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { today, month, shift, round, categories, newPayment, type Plan, type Asset } from './model.ts'
 import { ledger } from './finance.ts'
+import { wealthTitle } from './funding.ts'
 import { Section, Money, Row, Modal, Metrics, useApp, dateLabel, periodLabel } from './ui.tsx'
 
 export function Reconcile({ account, at, close }: { account: Asset; at: string; close: () => void }) {
@@ -98,6 +99,10 @@ export function MonthReview({ m, book }: { m: string; book: ReturnType<typeof le
     ['Einnahmen', b.income, b.paid.income],
     ['Fixkosten', b.fixed - b.credit, b.paid.fixed - b.paid.credit],
     ['Variable Ausgaben', b.variable, b.paid.variable],
+    ...(b.wealthPurchases || b.paid.wealthPurchases
+      ? [[wealthTitle, b.wealthPurchases, b.paid.wealthPurchases] as const]
+      : []),
+    ...(b.financed || b.paid.financed ? [['Kreditfinanzierung', b.financed, b.paid.financed] as const] : []),
     ['Sparrate', b.saving, b.paid.saving],
     ['Frei verfügbar', b.free, b.paid.free],
   ] as const
@@ -141,6 +146,14 @@ export function MonthReview({ m, book }: { m: string; book: ReturnType<typeof le
           </tbody>
         </table>
       </div>
+      <h3>Tatsächlicher Zahlungsstrom</h3>
+      <Metrics
+        items={[
+          ['Zahlungseingänge', b.paid.inflow],
+          ['Zahlungsausgänge', -b.paid.outflow],
+          ['Zahlungssaldo', b.actual],
+        ]}
+      />
       <details>
         <summary>Kategoriebudgets</summary>
         <form

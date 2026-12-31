@@ -12,7 +12,7 @@ import {
   newGoal,
   newLoan,
 } from '../src/model.ts'
-import { ledger, forecast, monthRows } from '../src/finance.ts'
+import { ledger, forecast, monthRows, checkFunding } from '../src/finance.ts'
 import { purchasePlan, purchaseCheck, goalProgress } from '../src/targets.ts'
 import { potRate, requiredRate } from '../src/savings.ts'
 import { validate, backup, restore } from '../src/storage.ts'
@@ -143,6 +143,175 @@ test('Automatic deposits debit the source and credit the target exactly once', (
   assert.equal(row.cash, 6000)
   assert.equal(row.savings, 1200)
   assert.equal(row.reserve, 200)
+})
+test('A savings purchase reduces assets once, but only the cash flow reflects the full expense', () => {
+  const p = plan()
+  const [giro, savings] = p.assets
+  p.payments = [
+    pay(2300, 'Einnahme', { account: giro.id, booked: true, interval: 'Einmalig' }),
+    pay(1100, 'Ausgabe', { account: giro.id, booked: true, interval: 'Einmalig' }),
+    pay(600, 'Ausgabe', {
+      booked: true,
+      interval: 'Einmalig',
+      category: 'Anschaffung',
+      funding: [{ type: 'Sparguthaben', account: savings.id }],
+    }),
+  ]
+  const book = ledger(p)
+  const r = forecast(p, 1)[0]
+  assert.equal(r.free, 1200)
+  assert.equal(r.paid.free, 1200)
+  assert.equal(r.wealthPurchases, 600)
+  assert.equal(r.paid.wealthPurchases, 600)
+  assert.equal(r.paid.outflow, 1700)
+  assert.equal(r.actual, 600)
+  assert.equal(r.balances.get(giro.id), 6200)
+  assert.equal(r.balances.get(savings.id), 400)
+  assert.equal(r.net, 6600)
+  assert.equal(book.snapshot(now).net, r.net)
+  assert.equal(unassigned(p).length, 0)
+})
+test('Mixed funding charges only the monthly remainder and accounts for credit and reserves exactly once', async () => {
+  const data = empty()
+  const p = (data.plan = plan())
+  const [giro, savings] = p.assets
+  const pot = { ...newPot(), name: 'Reise', account: savings.id, amount: 300, target: 500 }
+  p.pots = [pot]
+  const purchase = pay(2000, 'Ausgabe', {
+    interval: 'Einmalig',
+    account: giro.id,
+    booked: true,
+    split: 'Prozent',
+    share: 50,
+    fixed: false,
+    funding: [
+      { type: 'Sparguthaben', account: savings.id, amount: 300 },
+      { type: 'Rücklagen', pot: pot.id, amount: 200 },
+      { type: 'Kredit', account: giro.id, amount: 400, months: 4, rate: 0, paid: [] },
+    ],
+  })
+  p.payments = [purchase]
+  checkFunding(p, purchase)
+  const [a, b, , , last] = forecast(p, 5)
+  assert.equal(a.free, -100)
+  assert.equal(a.paid.free, -100)
+  assert.equal(a.wealthPurchases, 500)
+  assert.equal(a.financed, 400)
+  assert.equal(a.paid.outflow, 1000)
+  assert.equal(a.paid.inflow, 400)
+  assert.equal(a.actual, -600)
+  assert.equal(a.balances.get(giro.id), 4900)
+  assert.equal(a.balances.get(savings.id), 500)
+  assert.equal(a.pots.get(pot.id), 100)
+  assert.equal(a.bound, 100)
+  assert.equal(a.debt, 400)
+  assert.equal(a.net, 5000)
+  assert.equal(b.credit, 100)
+  assert.equal(b.free, -100)
+  assert.equal(b.debt, 300)
+  assert.equal(b.net, 5000)
+  assert.equal(last.debt, 0)
+  assert.equal(last.cash, 5000)
+  assert.equal(ledger(p).snapshot(now).net, 5000)
+  assert.deepEqual(await restore(await backup(data, 'Test'), 'Test'), data)
+  assert.throws(() => validate({ ...data, plan: { ...p, pots: [] } }))
+  purchase.funding[0].amount = 500
+  assert.throws(() => validate(data))
+})
+test('Credit financing starts with the purchase and only repayments burden the monthly budget', () => {
+  const p = plan()
+  const account = p.assets[0].id
+  const expense = pay(1200, 'Ausgabe', {
+    interval: 'Einmalig',
+    date: date(1),
+    funding: [{ type: 'Kredit', account, months: 12, rate: 12, paid: [] }],
+  })
+  p.payments = [expense]
+  const [before, purchase, firstRate] = forecast(p, 3)
+  assert.equal(before.debt, 0)
+  assert.equal(purchase.debt, 1200)
+  assert.equal(purchase.cash, 6000)
+  assert.equal(purchase.net, 4800)
+  assert.equal(purchase.free, 0)
+  assert.equal(purchase.paid.outflow, 0)
+  assert.equal(firstRate.free, -firstRate.credit)
+  assert.equal(firstRate.net, 4788)
+  assert.equal(firstRate.balances.get(account), 5000 - firstRate.credit)
+  assert.equal(ledger(p).snapshot(now).debt, 0)
+  expense.date = date(-1)
+  expense.booked = true
+  expense.funding[0].paid = [now]
+  const actual = ledger(p).snapshot(now)
+  assert.equal(actual.debt, firstRate.debt)
+  assert.equal(actual.cash, firstRate.cash)
+  assert.equal(forecast(p, 1)[0].cash, actual.cash)
+})
+test('Savings rates reach each account once before a future purchase, even after changing a rate', () => {
+  const p = plan()
+  const [giro, savings] = p.assets
+  const second = { ...newAsset(), name: 'Zweites Sparkonto', amount: 0, purpose: 'Freie Ersparnisse' }
+  p.assets.push(second)
+  p.payments = [
+    pay(100, 'Rücklage', {
+      account: giro.id,
+      destination: savings.id,
+      bookedUntil: now,
+      changes: [{ date: date(2), monthly: 150 }],
+    }),
+    pay(50, 'Rücklage', { account: giro.id, destination: second.id, end: date(1) }),
+    pay(500, 'Ausgabe', {
+      date: date(2),
+      interval: 'Einmalig',
+      funding: [{ type: 'Sparguthaben', account: savings.id }],
+    }),
+  ]
+  const rows = forecast(p, 3)
+  assert.deepEqual(
+    rows.map((r) => r.balances.get(savings.id)),
+    [1100, 1200, 850],
+  )
+  assert.deepEqual(
+    rows.map((r) => r.balances.get(second.id)),
+    [50, 100, 100],
+  )
+  assert.deepEqual(
+    rows.map((r) => r.balances.get(giro.id)),
+    [4850, 4700, 4550],
+  )
+  assert.deepEqual(
+    rows.map((r) => r.free),
+    [-150, -150, -150],
+  )
+  assert.deepEqual(
+    rows.map((r) => r.net),
+    [6000, 6000, 5500],
+  )
+  assert.equal(rows[2].paid.outflow, 0)
+  assert.equal(ledger(p).snapshot(now).balances.get(savings.id), 1100)
+})
+test('Funding cannot reuse reserved balances or spend an unavailable pot', () => {
+  const p = plan()
+  const account = p.assets[1].id
+  const pot = { ...newPot(), name: 'Zweck', account, amount: 700, target: 800 }
+  p.pots = [pot]
+  const expense = pay(400, 'Ausgabe', { interval: 'Einmalig', funding: [{ type: 'Sparguthaben', account }] })
+  assert.throws(() => checkFunding(p, expense))
+  expense.funding = [{ type: 'Rücklagen', pot: pot.id }]
+  checkFunding(p, expense)
+  p.payments = [{ ...expense, booked: true }]
+  const row = forecast(p, 1)[0]
+  assert.equal(row.paid.free, 0)
+  assert.equal(row.pots.get(pot.id), 300)
+  assert.equal(row.balances.get(account), 600)
+  assert.equal(row.paid.outflow, 400)
+  assert.throws(() => checkFunding(p, { ...expense, id: 'later' }))
+  p.payments.push(pay(500, 'Ausgabe', { interval: 'Einmalig', booked: true, account, pot: pot.id }))
+  const both = forecast(p, 1)[0]
+  assert.equal(both.free, -200)
+  assert.equal(both.paid.free, -200)
+  assert.equal(both.paid.outflow, 900)
+  assert.equal(both.balances.get(account), 100)
+  assert.equal(both.pots.get(pot.id), 0)
 })
 test('Sparrate reduziert das freie Budget einmal und bleibt Vermögen', () => {
   const p = plan()

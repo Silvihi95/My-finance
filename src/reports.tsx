@@ -2,6 +2,7 @@ import { planMonth } from './model.ts'
 import { useState } from 'react'
 import { month, shift, sum } from './model.ts'
 import { monthRows, planForecast, outlookPlan } from './finance.ts'
+import { wealthTitle } from './funding.ts'
 import { Money, Metrics, Section, Chart, PeriodSwitch, periodLabel, useApp, Row } from './ui.tsx'
 
 const fields = [
@@ -30,11 +31,15 @@ export function Reports() {
   const last = rows.at(-1)!
   const has = (field: string) => chosen.includes(field)
   const metrics: [string, number][] = []
-  if (has(fields[0]))
+  if (has(fields[0])) {
     metrics.push(
       ['Einnahmen', sum(rows, (r) => r.income)],
-      ['Ausgaben', -sum(rows, (r) => r.fixed + r.variable)],
+      ['Ausgaben im Monatsbudget', -sum(rows, (r) => r.fixed + r.variable)],
+      ['Verbuchte Zahlungsausgänge', -sum(rows, (r) => r.paid.outflow)],
     )
+    if (rows.some((r) => r.wealthPurchases)) metrics.push([wealthTitle, -sum(rows, (r) => r.wealthPurchases)])
+    if (rows.some((r) => r.financed)) metrics.push(['Kreditfinanzierung', sum(rows, (r) => r.financed)])
+  }
   if (has(fields[3]))
     metrics.push(
       ['Sparraten', sum(rows, (r) => r.saving)],

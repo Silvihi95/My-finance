@@ -30,9 +30,11 @@ import {
   type Job,
 } from './model.ts'
 import { schedule, carCosts } from './loans.ts'
-import { share, isBooked, paymentAmount } from './finance.ts'
+import { share, isBooked, paymentAmount, checkFunding } from './finance.ts'
 import { potRate } from './savings.ts'
 import { checkLinks } from './storage.ts'
+import { FundingEditor } from './fundingEditor.tsx'
+import { allocation } from './funding.ts'
 import { Modal, Money, labels, useApp, type Editor, type Entry } from './ui.tsx'
 
 const schemas = {
@@ -131,6 +133,7 @@ export function EditorDialog({ editor, close }: { editor: Editor; close: () => v
       if (
         kind === 'payments' &&
         p.account &&
+        (!p.funding.length || allocation({ ...p, amount: share(p) }).budget > 0) &&
         accounts.find((a) => a.id === p.account)!.date > p.date &&
         (!exists || p.date !== (item as Payment).date || p.account !== (item as Payment).account)
       ) {
@@ -150,6 +153,8 @@ export function EditorDialog({ editor, close }: { editor: Editor; close: () => v
           return
         }
       }
+      if (kind === 'payments' && p.funding.length && !allocation({ ...p, amount: share(p) }).budget)
+        (result.data as Payment).account = ''
       if (single) copy.payments.push({ ...(result.data as Payment), id: id() })
       else if (index < 0) rows.push(result.data as never)
       else rows[index] = result.data as never
@@ -166,6 +171,10 @@ export function EditorDialog({ editor, close }: { editor: Editor; close: () => v
     }
     try {
       checkLinks(copy)
+      if (!remove && kind === 'payments' && p.funding.length) {
+        const saved = single || !exists ? copy.payments.at(-1)! : copy.payments[index]
+        checkFunding(copy, saved)
+      }
       if (
         !scenario &&
         [...next.cars, ...next.purchases, ...next.purchases.flatMap((x) => x.sources)].some(
@@ -199,6 +208,7 @@ export function EditorDialog({ editor, close }: { editor: Editor; close: () => v
           p.planned = undefined
           if (p.type === 'Ausgabe') p.fixed = true
         }
+        if (p.type !== 'Ausgabe' || p.interval !== 'Einmalig') p.funding = []
         if (p.type !== 'Einnahme') p.allocation = 'Keine'
         if (p.status !== 'Bestätigt' || p.date > today() || p.interval !== 'Einmalig') p.booked = false
         if (key === 'booked' && !v) p.bookedUntil = ''
@@ -497,13 +507,24 @@ export function EditorDialog({ editor, close }: { editor: Editor; close: () => v
                   {p.interval !== 'Einmalig' && field('end', 'Ende (optional)', 'optional')}
                   {p.skipped.length > 0 && <p>Ausgenommene Termine · {p.skipped.join(', ')}</p>}
                   {field('status', 'Status', ['Bestätigt', 'Erwartet', 'Geschätzt', 'Hypothetisch'])}
-                  {link(
-                    'account',
-                    ['Umbuchung', 'Rücklage', 'Entnahme'].includes(p.type) ? 'Von Konto' : 'Konto',
-                    accounts,
-                    ['Umbuchung', 'Wertpapierkauf', 'Rücklage', 'Entnahme'].includes(p.type),
+                  {p.type === 'Ausgabe' && p.interval === 'Einmalig' && (
+                    <FundingEditor payment={p} plan={plan} change={set} />
                   )}
-                  {['Rücklage', 'Entnahme', 'Ausgabe'].includes(p.type) && link('pot', 'Spartopf', plan.pots)}
+                  {(!p.funding.length || allocation({ ...p, amount: share(p) }).budget > 0) &&
+                    link(
+                      'account',
+                      p.funding.length
+                        ? 'Konto für Monatsbudget'
+                        : ['Umbuchung', 'Rücklage', 'Entnahme'].includes(p.type)
+                          ? 'Von Konto'
+                          : 'Konto',
+                      accounts,
+                      p.funding.length > 0 ||
+                        ['Umbuchung', 'Wertpapierkauf', 'Rücklage', 'Entnahme'].includes(p.type),
+                    )}
+                  {(['Rücklage', 'Entnahme'].includes(p.type) ||
+                    (p.type === 'Ausgabe' && (p.interval !== 'Einmalig' || p.pot))) &&
+                    link('pot', 'Spartopf', plan.pots)}
                   {['Rücklage', 'Entnahme'].includes(p.type) &&
                     link(
                       'destination',
@@ -648,7 +669,8 @@ export function EditorDialog({ editor, close }: { editor: Editor; close: () => v
                           </label>
                         </div>
                       )}
-                      {field('fixed', 'Fixkosten', 'checkbox')}
+                      {(!p.funding.length || allocation({ ...p, amount: share(p) }).budget > 0) &&
+                        field('fixed', 'Fixkosten', 'checkbox')}
                       {field('split', 'Kostenaufteilung', ['Allein', 'Prozent', 'Festbetrag'])}
                       {p.split !== 'Allein' &&
                         field('share', p.split === 'Prozent' ? 'Mein Anteil (%)' : 'Mein Anteil (€)')}

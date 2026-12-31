@@ -12,7 +12,7 @@ export function transferTarget(plan: Plan, payment: Payment) {
 
 export function needsAssignment(plan: Plan, payment: Payment) {
   return (
-    !payment.account ||
+    (!payment.account && !payment.funding.length) ||
     (['Rücklage', 'Entnahme', 'Umbuchung'].includes(payment.type) && !transferTarget(plan, payment))
   )
 }

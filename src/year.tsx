@@ -4,6 +4,7 @@ import { month, shift, newPayment, sum, round } from './model.ts'
 import { monthRows, ledger, outlookPlan } from './finance.ts'
 import { Section, Row, Chart, Metrics, Money, Pager, Add, useApp, periodLabel } from './ui.tsx'
 import { MonthEvents } from './book.tsx'
+import { wealthTitle } from './funding.ts'
 
 export function Year() {
   const { data } = useApp()
@@ -73,6 +74,9 @@ export function Year() {
       ),
     ['Nettovermögen', (r) => r.net],
   ]
+  if (rows.some((r) => r.wealthPurchases)) columns.splice(5, 0, [wealthTitle, (r) => r.wealthPurchases])
+  if (rows.some((r) => r.financed)) columns.splice(5, 0, ['Kreditfinanzierung', (r) => r.financed])
+  const firstBalance = columns.findIndex(([label]) => label === 'Ersparnisse')
   return (
     <>
       <div className="tools">
@@ -103,7 +107,7 @@ export function Year() {
       <Metrics
         items={[
           ['Einnahmen', totals],
-          ['Ausgaben', -expense],
+          ['Ausgaben im Monatsbudget', -expense],
           ['Sparraten', sum(rows, (r) => r.saving)],
           ['Frei verfügbar', sum(rows, (r) => r.free)],
           ['Tatsächlich gespart', values[3]],
@@ -137,7 +141,12 @@ export function Year() {
                 {periodLabel(months[i])} · <Money value={r.free} />
               </summary>
               {columns.map(([label, value], j) => (
-                <Row key={j} title={label} detail="" amount={!r.known && j >= 10 ? undefined : value(r)} />
+                <Row
+                  key={j}
+                  title={label}
+                  detail=""
+                  amount={!r.known && j >= firstBalance ? undefined : value(r)}
+                />
               ))}
               <button onClick={() => select(months[i])}>Monat bearbeiten</button>
             </details>
@@ -162,7 +171,7 @@ export function Year() {
                     </button>
                   </th>
                   {columns.map(([, value], j) => (
-                    <td key={j}>{!r.known && j >= 10 ? '–' : <Money value={value(r)} />}</td>
+                    <td key={j}>{!r.known && j >= firstBalance ? '–' : <Money value={value(r)} />}</td>
                   ))}
                 </tr>
               ))}
