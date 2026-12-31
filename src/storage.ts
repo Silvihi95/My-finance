@@ -1,0 +1,149 @@
+import { database, today, type Data, type Plan } from './model.ts'
+import { schedule } from './loans.ts'
+
+export function validate(raw: unknown) {
+  const legacy = typeof raw === 'object' && raw !== null && 'version' in raw && raw.version === 1
+  const data = database.parse(legacy ? { ...raw, version: 2 } : raw)
+  for (const p of [data.plan, ...data.scenarios]) {
+    if (legacy) {
+      for (const entry of [...p.assets, ...p.loans, ...p.payments]) entry.bookedUntil = today()
+      for (const a of p.assets)
+        if (a.type === 'Guthaben') {
+          a.growth = 0
+          if (/tagesgeld/i.test(a.name)) a.accountType = 'Tagesgeld'
+        }
+    }
+    for (const loan of p.loans) schedule(loan)
+    const ids = [...p.loans, ...p.assets, ...p.jobs, ...p.pots, ...p.payments, ...p.retirement].map(
+      (x) => x.id,
+    )
+    if (new Set(ids).size !== ids.length) throw Error('Doppelte Einträge')
+    checkLinks(p)
+  }
+  for (const list of [data.scenarios, data.cars]) {
+    if (new Set(list.map((x) => x.id)).size !== list.length) throw Error('Doppelte Einträge')
+  }
+  if (
+    data.cars.some(
+      (c) => c.account && !data.plan.assets.some((a) => a.id === c.account && a.type === 'Guthaben'),
+    )
+  )
+    throw Error('Unbekanntes Fahrzeugkonto')
+  return data
+}
+export function checkLinks(p: Plan) {
+  const accounts = new Set(p.assets.filter((a) => a.type === 'Guthaben').map((a) => a.id))
+  const entries = [...p.loans, ...p.assets, ...p.jobs, ...p.pots, ...p.payments, ...p.retirement]
+  if (entries.some((e) => e.account && !accounts.has(e.account)))
+    throw Error('Das Konto ist noch verknüpft. Ändere zuerst die Zuordnung.')
+  for (const entry of p.payments) {
+    const { type, allocation, destination, account } = entry
+    const transfer = type === 'Umbuchung'
+    if (entry.account && p.assets.find((a) => a.id === entry.account)!.date > entry.date)
+      throw Error('Die Buchung liegt vor dem Kontostichtag.')
+    if (transfer && !account && !destination) continue
+    if (transfer || allocation === 'Konto') {
+      if (!accounts.has(destination) || destination === account || (transfer && !account))
+        throw Error('Wähle zwei verschiedene Konten.')
+      if (p.assets.find((a) => a.id === destination)!.date > entry.date)
+        throw Error('Das Zielkonto beginnt erst nach diesem Termin.')
+    }
+    if (allocation === 'Spartopf' && !p.pots.some((x) => x.id === destination))
+      throw Error('Bitte wähle einen vorhandenen Spartopf.')
+    if (allocation === 'Sondertilgung' && !p.loans.some((x) => x.id === destination))
+      throw Error('Bitte wähle einen vorhandenen Kredit.')
+  }
+}
+function open() {
+  return new Promise<IDBDatabase>((resolve, reject) => {
+    const request = indexedDB.open('MyFinance', 1)
+    request.onupgradeneeded = () => request.result.createObjectStore('local')
+    request.onsuccess = () => resolve(request.result)
+    request.onerror = () => reject(request.error)
+  })
+}
+export async function read() {
+  const db = await open()
+  return new Promise<Data | undefined>((resolve, reject) => {
+    const tx = db.transaction('local', 'readwrite')
+    const request = tx.objectStore('local').get('data')
+    let data: Data | undefined
+    request.onsuccess = () => {
+      if (!request.result) return
+      try {
+        data = validate(request.result)
+        if (request.result.version === 1) tx.objectStore('local').put(data, 'data')
+      } catch {
+        tx.abort()
+      }
+    }
+    tx.oncomplete = () => {
+      db.close()
+      resolve(data)
+    }
+    tx.onabort = () => {
+      db.close()
+      reject(tx.error)
+    }
+  })
+}
+export async function save(data: Data) {
+  const db = await open()
+  return new Promise<void>((resolve, reject) => {
+    const tx = db.transaction('local', 'readwrite')
+    tx.objectStore('local').put(data, 'data')
+    tx.oncomplete = () => {
+      db.close()
+      resolve()
+    }
+    tx.onabort = () => {
+      db.close()
+      reject(tx.error)
+    }
+  })
+}
+const bytes = (s: string) => new TextEncoder().encode(s)
+const encode = (arr: Uint8Array) => btoa(Array.from(arr, (b) => String.fromCharCode(b)).join(''))
+const decode = (s: string) => Uint8Array.from(atob(s), (x) => x.charCodeAt(0))
+async function key(password: string, salt: Uint8Array<ArrayBuffer>) {
+  const secret = await crypto.subtle.importKey('raw', bytes(password), 'PBKDF2', false, ['deriveKey'])
+  return crypto.subtle.deriveKey(
+    { name: 'PBKDF2', hash: 'SHA-256', salt, iterations: 600000 },
+    secret,
+    { name: 'AES-GCM', length: 256 },
+    false,
+    ['encrypt', 'decrypt'],
+  )
+}
+export async function backup(data: Data, password: string) {
+  const json = JSON.stringify(data)
+  if (!password) return json
+  const salt = crypto.getRandomValues(new Uint8Array(16)),
+    iv = crypto.getRandomValues(new Uint8Array(12))
+  const cipher = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await key(password, salt), bytes(json))
+  return JSON.stringify({
+    format: 'MyFinance-AES-GCM-1',
+    salt: encode(salt),
+    iv: encode(iv),
+    cipher: encode(new Uint8Array(cipher)),
+  })
+}
+export async function restore(text: string, password: string) {
+  let raw = JSON.parse(text)
+  if (raw.format === 'MyFinance-AES-GCM-1') {
+    const plain = await crypto.subtle.decrypt(
+      { name: 'AES-GCM', iv: decode(raw.iv) },
+      await key(password, decode(raw.salt)),
+      decode(raw.cipher),
+    )
+    raw = JSON.parse(new TextDecoder().decode(plain))
+  }
+  return validate(raw)
+}
+export function download(name: string, content: string, type: string) {
+  const a = document.createElement('a')
+  a.download = name
+  a.href = URL.createObjectURL(new Blob([content], { type }))
+  a.click()
+  setTimeout(() => URL.revokeObjectURL(a.href), 30000)
+}

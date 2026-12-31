@@ -1,2 +1,119 @@
-# My-finance
-Personal Finance &amp; Budget Planner
+# MyFinance
+
+MyFinance ist eine deutschsprachige Finanzplanung für den Browser. Die App verbindet Haushaltsbuch, Vermögen, Kredite, Autokauf, Sparziele, Finanzkalender, Prognosen, Szenarien und Nebengewerbe. Sie arbeitet mit Euro und speichert die Daten in IndexedDB auf dem jeweiligen Gerät.
+
+## Lokal starten
+
+Voraussetzung ist Node.js 24 mit npm. Im Projektordner ausführen
+
+```sh
+npm ci
+npm run dev
+```
+
+Die Adresse aus dem Terminal öffnen. Für die installierbare App und die Offline-Funktion den Produktionsbuild verwenden.
+
+```sh
+npm run build
+npm run preview
+```
+
+Die App startet leer. Unter **Übersicht → Beispieldaten ansehen** kannst du mit fiktiven Daten experimentieren. Die Beispiele bleiben im Arbeitsspeicher. Beim Verlassen oder Neuladen wird wieder der eigene Datenbestand angezeigt.
+
+## Die ersten Schritte
+
+1. Unter **Vermögen** dein Guthaben zum Stichtag vor den Buchungen dieses Tages erfassen. Jedes Konto hat einen eigenen Stichtag, eine Farbe und einen optionalen Zinssatz. Bei mehreren Konten erscheint Geld ohne Kontozuordnung in einer eigenen Zeile.
+2. Unter **Haushaltsbuch** Einnahmen und Ausgaben erfassen. Für gemeinsame Kosten den Gesamtbetrag und den eigenen Anteil eingeben. Ein optionales Enddatum begrenzt die Serie einschließlich dieses Tages.
+3. Unter **Kredite** die erste Rate und bei Bedarf den Kreditbeginn hinterlegen. Ein bestehender Kredit kann mit der aktuellen Restschuld und der verbleibenden Laufzeit beginnen.
+4. Unter **Spartöpfe** das bereits im Guthaben enthaltene Geld aufteilen. Die monatliche Einzahlung pro Topf einmal erfassen. Zukünftige Änderungen können ab einem frei gewählten Monat gelten.
+5. Unter **Finanzkalender** Monat oder Jahr auswählen. Bei einer wiederkehrenden Buchung öffnet ein Klick den einzelnen Termin. Für die ganze Serie das Häkchen bei „Nur diesen Termin bearbeiten“ entfernen. Ein geänderter Einzeltermin ersetzt den ursprünglichen Termin durch eine eigene Buchung.
+6. Unter **Szenarien** einen Plan kopieren. Für eine Gehaltsänderung bei einer wiederkehrenden Buchung unter „Betrag ändern“ den neuen Betrag und den ersten Monat angeben. Für einen Aktienverkauf ein Verkaufsdatum und den Erlös im Vermögenswert eintragen. Im Vergleich kannst du die Kennzahl wechseln und Abweichungen zur ersten ausgewählten Variante anzeigen.
+7. Unter **Einstellungen** die Mindestreserve, Kategorien, den Diagrammstil und die Anzeige einstellen. Das Augensymbol blendet Beträge in Übersichten aus. Eingabefelder und Exporte zeigen die tatsächlichen Beträge.
+
+## Berechnungen
+
+### Haushaltsbuch und Vermögen
+
+- Das Monatsbudget teilt wiederkehrende Beträge durch die Anzahl der Monate im Intervall. Einmalige Beträge zählen im Fälligkeitsmonat. Der Zahlungssaldo verwendet die tatsächlichen Fälligkeiten. Ein Termin am 31. fällt in kürzeren Monaten auf den letzten Tag.
+- Frei verfügbar ist das Einkommen abzüglich Fixkosten, variabler Ausgaben und Sparrate. Die Sparrate umfasst Spartöpfe, zusätzliche Rücklagen und die Steuerrücklage des Nebengewerbes. Interne Umbuchungen ändern weder Einkommen noch Vermögen.
+- Der Status beschreibt, wie sicher eine Zahlung ist. Das Guthaben ändert sich erst bei „Als erfolgt verbuchen“ für einen bestätigten, fälligen Termin. Wiederkehrende Zahlungen im Kalender einzeln verbuchen. Für Kredite „Bis hier verbuchen“ wählen. Bezahlte Geschäftsvorgänge fließen automatisch ein. Die Prognose enthält auch erwartete, geschätzte und hypothetische Buchungen.
+- Gesamtvermögen umfasst Guthaben, Anlagen, Fahrzeuge und aktuelle Vertragswerte der Altersvorsorge. Nettovermögen zieht die Restschulden ab. Das verfügbare Guthaben zieht zweckgebundene Spartöpfe ab. Der Notgroschen ist frei verfügbar.
+- Die Vermögensentwicklung wird aus den gespeicherten Werten und Buchungsterminen berechnet. Für die Vergangenheit gilt der jeweilige Anlagenwert ab Stichtag. Es gibt keine automatische Kursabfrage. Veränderungen der Ausgangsdaten wirken sich auch auf den berechneten Verlauf aus.
+
+### Konten und Jahresplanung
+
+Unter **Vermögen** ein Guthaben mit Kontotyp anlegen. Aktien, Wertpapierdepots, sonstige Anlagen und Fahrzeuge sind eigene Vermögenswerte. Ein Einzeltermin kann auf einen Tag oder auf einen Monat gelegt werden. Bei Monatsangabe gilt der erste Tag. Umbuchungen zwischen zwei Konten erfassen einen Abgang und einen gleich hohen Zugang. Sie verändern weder das Budget noch das Gesamtvermögen. Einem Konto zugewiesene Spartöpfe zählen zum vorhandenen Guthaben.
+
+Einnahmen lassen sich ganz oder anteilig einem weiteren Konto, einem Spartopf oder einer Sondertilgung zuweisen. Bei einem verknüpften Spartopf geht der Anteil auf dessen Konto. Eine Sondertilgung fließt in die Kreditrate des jeweiligen Fälligkeitsmonats ein, sofern der Kredit noch läuft. Die Zahlung ist auf die offene Schuld begrenzt. Der Zinssatz eines Guthabens wird für die Prognose ab dem Folgemonat monatlich auf den Kontostand angewendet.
+
+Die **Jahresplanung** zeigt 12 Monate. Einen Monat in der Tabelle auswählen und darunter Buchungen anlegen oder bearbeiten. Der Jahresvergleich zeigt Budgets, Kontostände und Nettovermögen. Die Vergangenheit verwendet verbuchte Kontobewegungen, ab dem laufenden Monat gelten Schätzungen. Sonderzahlungen sind in den Summen enthalten. Zusätzliches Sparpotenzial ist der positive Teil des frei verfügbaren Monatsbetrags.
+
+### Altersvorsorge
+
+Unter **Altersvorsorge** Geburtsmonat, Rentenalter, Zielalter und optionale Inflation einstellen. Voreinstellungen sind Beispiele. Für jedes Produkt können Vertragswert, eigener Beitrag, Arbeitgeberzuschuss, Änderungen ab einem Monat, Beitragsende, erwartete Rendite, Bruttorente und Kapitalauszahlung getrennt eingegeben werden. Ein individueller Steuersatz mindert die Auszahlungen. Die Annahmen gelten auch in der Finanzprognose. Im Szenario können sie unabhängig verändert werden.
+
+Ab dem aktuellen Monat berechnet die Prognose den Vertragswert mit monatlicher Verzinsung, Eigenbeiträgen und Arbeitgeberzuschüssen. Nur Eigenbeiträge belasten das Konto. Im Rentenmonat enden die Beiträge, die Monatsrente beginnt und eine geplante Kapitalauszahlung fließt einmalig zu. Die Bruttoauszahlung mindert den Vertragswert bis auf null. Die eingegebene Monatsrente ist ein separater Anspruch. Sie wird weder kapitalisiert noch vom Vertragswert abgezogen. Die Kaufkraft entspricht dem prognostizierten Nettovermögen, abgezinst mit der gewählten Inflation. Die historischen Werte vor dem aktuellen Stichtag enthalten keine zurückgerechneten Vorsorgewerte.
+
+### Kredite
+
+MyFinance rechnet mit monatlichen Annuitäten und einem konstanten Jahreszins. Die Anzahlung reduziert den Kreditbetrag. Bei einer Monatsrate von null berechnet die App die Rate aus Laufzeit, Zins und gewünschter Schlussrate. Eine manuelle Monatsrate bestimmt die verbleibende Schlusszahlung. Zinsen und Tilgung werden auf Cent gerundet. Die letzte Zahlung gleicht Differenzen aus.
+
+Der monatliche Sollzins entspricht dem Jahreszins geteilt durch zwölf. Für einen Effektivzins wird die zwölfte Wurzel des Jahresfaktors verwendet. Das ist eine Schätzung, da Gebühren und Zahlungszeitpunkte den Effektivzins beeinflussen. Gebühren fallen mit der ersten Rate an. Die Gesamtrückzahlung enthält alle Zahlungen an den Kreditgeber einschließlich Gebühren.
+
+Sondertilgungen folgen auf die reguläre Rate. Bei „Laufzeit verkürzen“ bleibt die Rate konstant und die Restschuld sinkt früher auf null. Bei „Rate reduzieren“ wird die verbleibende Rate neu berechnet. Eine vollständige Ablösung zahlt die verbleibende Schuld sofort. Vertragsabhängige Vorfälligkeitskosten sind manuell zu berücksichtigen.
+
+Ohne Kreditbeginn gilt die Schuld sofort. Bei einer ausdrücklich gewählten Auszahlung wird der Nettokreditbetrag zum Kreditbeginn als Guthaben gebucht. Fehlt dann das Datum, gilt der Vormonat der ersten Rate. Die Auszahlung zählt nicht als Einkommen.
+
+### Autokauf
+
+Der Vergleich addiert Wertverlust, Zinsen, Gebühren und Unterhalt für ein bis zehn Jahre. Tilgung und Kaufpreis werden nicht zusätzlich berechnet. Der Listenpreis dient der Orientierung. Der Kaufpreis abzüglich Inzahlungnahme und Eigenkapital bestimmt die Finanzierung. Bei „Bisheriges Fahrzeug behalten“ ist der aktuelle Fahrzeugwert die Basis der Abschreibung.
+
+Ein fester Restwert wird im Fahrzeugvergleich linear auf die Haltedauer verteilt. Danach läuft die Abschreibung bis auf null weiter. Alternativ wird ein jährlicher prozentualer Wertverlust auf den jeweiligen Restwert angewandt. Die Restschuld steht separat in der Tabelle.
+
+„Als Szenario planen“ erstellt eine Kopie des aktuellen Plans. Beim Kauf wird das erste vorhandene Fahrzeug ersetzt, das Eigenkapital als Ausgabe erfasst und die Finanzierung ab dem Kaufdatum berücksichtigt. Die erste Rate folgt einen Monat später. Für die Prognose wird der Restwert in eine jährliche Wachstumsrate umgerechnet. Der Unterhalt wird auf Monate verteilt. Bestehende Kredite und frühere Fahrzeugkosten im Szenario bei Bedarf anpassen.
+
+### Prognose und Nebengewerbe
+
+Die Prognose beginnt im laufenden Monat und reicht bis zu 1.440 Monate. Alternativ direkt bis zum Rentenbeginn oder zum eingestellten Zielalter planen. Sie ergänzt das heutige Guthaben um die noch fälligen Zahlungen. Die Werte am Monatsende berücksichtigen Verkaufserlöse, auslaufende Verpflichtungen, Kreditaufnahmen und Änderungen der Sparraten. Die Rücklagen beginnen mit dem aktuellen Stand der Spartöpfe und wachsen ab dem nächsten Monat. Die Zieltermine gehen von monatlichen Einzahlungen aus. Spartopfstände starten beim eingegebenen Betrag. Verbuchte, dem Topf zugewiesene Einnahmen erhöhen diesen Stand. Monatliche Sparraten sind Planwerte. Bei einem verknüpften Konto wird die zweckgebundene Summe vom frei verfügbaren Guthaben abgezogen.
+
+Die Wertentwicklung von Anlagen wird mit dem eingegebenen Jahresfaktor auf Monatsbasis fortgeschrieben. Alle zukünftigen Werte sind Annahmen. Szenarien besitzen unabhängige Kopien ihrer Ausgangsdaten. Spätere Änderungen am aktuellen Plan werden nicht automatisch übernommen.
+
+Die Gewinnübersicht verwendet bezahlte Vorgänge im gewählten Zeitraum. Die Steuerrücklage ist ein frei einstellbarer Anteil des positiven Gewinns. Der CSV-Export enthält die Vorgänge des gewählten Monats oder Jahres. Das Nebengewerbe dient der Planung und ersetzt keine steuerrechtliche Buchhaltung.
+
+## Migration, Datenschutz und Sicherungen
+
+Version 2 übernimmt lokale Daten und Sicherungen der Version 1 einschließlich Szenarien. Bereits fällige bestätigte Buchungen, Verkäufe und Kreditraten werden bis zum Migrationstag als verbucht übernommen. Spätere Fälligkeiten bleiben geplant. Frühere Buchungen ohne Konto bleiben bei mehreren Konten in „Ohne Zuordnung“. Die Migration wird vor dem Speichern geprüft und in einer IndexedDB-Transaktion durchgeführt. Scheitert die Prüfung, bleibt der ursprüngliche Datensatz erhalten.
+
+
+Die App verwendet lokale Schriftarten, Symbole und Bilder. Sie benötigt weder Backend noch Bankverbindung oder Tracking. Daten gelten pro Browserprofil und Website-Adresse. Beim Wechsel von localhost zu GitHub Pages die Daten exportieren und am neuen Ort importieren. Für die Arbeit mit einem Datenbestand möglichst nur einen Tab nutzen.
+
+Unter **Einstellungen → Datensicherung** erstellt der Export eine JSON-Datei. Ohne Passwort ist sie lesbar. Mit Passwort wird sie lokal mit AES-GCM und einem über PBKDF2-SHA-256 abgeleiteten Schlüssel verschlüsselt. Das Passwort wird nicht gespeichert und kann nicht wiederhergestellt werden. Beim Import die Datei auswählen und bei verschlüsselten Dateien vorher das Passwort eingeben. Die App prüft die Daten vor der Bestätigung. Der Import ersetzt den aktuellen Datenbestand.
+
+Das Löschen der Website-Daten entfernt auch die lokale Datenbank. Regelmäßig eine Sicherung außerhalb des Browsers aufbewahren. Zurücksetzen erfordert eine Bestätigung.
+
+## PWA und Veröffentlichung
+
+Beim ersten Online-Aufruf lädt der Service Worker die Dateien des Builds in einen versionsabhängigen Cache. Nach abgeschlossener Installation ist die App offline nutzbar. Neue Builds erhalten eine eigene Cache-Version. Ein verfügbares Update kann in der App aktiviert werden. Beim Aktivieren werden alte App-Caches entfernt.
+
+Auf iPhone und iPad die geöffnete Seite in Safari über das Teilen-Menü zum Home-Bildschirm hinzufügen. Auf dem Mac oder Desktop die Installationsfunktion eines unterstützten Browsers nutzen. Für eine veröffentlichte App ist HTTPS erforderlich.
+
+Der Workflow [pages.yml](.github/workflows/pages.yml) ist ausschließlich manuell auslösbar. Nach Freigabe in den Repository-Einstellungen GitHub Actions als Pages-Quelle auswählen und unter Actions den Workflow „MyFinance“ starten. Der Build verwendet relative Pfade und funktioniert unter dem Projektpfad `/My-Finance/`. Nur `dist/` wird veröffentlicht.
+
+## Tests und Projektstruktur
+
+```sh
+npm test
+npm run build
+npm run browser
+WEBKIT=1 npm run browser
+npm run pwa
+```
+
+Die Tests verwenden ausschließlich fiktive Daten. Die Browserprüfung startet einen temporären lokalen Server und ein isoliertes Profil. Sie nutzt auf macOS vorhandenes Chrome oder Playwright Chromium. Bei Bedarf die Browser mit `npx playwright-core install chromium webkit` installieren. Die Screenshots landen im ignorierten Ordner `test-results/`.
+
+- `src/model.ts` definiert die Datenstruktur und Validierung.
+- `src/finance.ts`, `src/loans.ts` und `src/retirement.ts` enthalten die Berechnungen.
+- `src/storage.ts` verwaltet IndexedDB und Sicherungen.
+- `src/main.tsx` verbindet die Ansichten. `src/editor.tsx` enthält die Eingabeformulare.
+- `worker.js` und `vite.config.ts` erzeugen den Offline-Cache beim Build.
+- `tests/` enthält Rechentests und Browserprüfungen.

@@ -1,0 +1,324 @@
+import { useState } from 'react'
+import { Download, Search } from 'lucide-react'
+import { month, shift, today, newPayment, newJob } from './model.ts'
+import { business, ledger, share, isBooked, contribution } from './finance.ts'
+import { download } from './storage.ts'
+import {
+  Add,
+  Metrics,
+  Section,
+  Row,
+  Select,
+  Empty,
+  Pager,
+  PeriodSwitch,
+  dateLabel,
+  more,
+  useApp,
+} from './ui.tsx'
+import { PaymentIcon } from './dashboard.tsx'
+
+export function Book() {
+  const { data, edit } = useApp()
+  const [m, set] = useState(month(today()))
+  const [search, find] = useState('')
+  const [account, selectAccount] = useState('')
+  const [type, filter] = useState('Alle')
+  const book = ledger(data.plan)
+  const b = book.budget(m, true)
+  const list = data.plan.payments
+    .filter(
+      (p) =>
+        (type === 'Alle' || p.type === type) &&
+        (!account || p.account === account || p.destination === account) &&
+        (p.name + ' ' + p.category).toLowerCase().includes(search.toLowerCase()),
+    )
+    .sort((a, b) => b.date.localeCompare(a.date))
+  return (
+    <>
+      <div className="tools">
+        <Pager period={m} set={set} />
+        <Add kind="payments" item={{ ...newPayment(), date: m + '-01' }} />
+      </div>
+      <Metrics
+        items={[
+          ['Einnahmen', b.income],
+          ['Fixkosten', -b.fixed],
+          ['Variable Kosten', -b.variable],
+          ['Sparrate', b.saving],
+          ['Frei verfügbar', b.free],
+          ['Zahlungssaldo', b.actual],
+        ]}
+      />
+      <Section title="Buchungen">
+        <p>
+          Das Monatsbudget enthält geplante Beträge und verteilt regelmäßige Beträge gleichmäßig. Der
+          Zahlungssaldo zeigt die verbuchten Fälligkeiten inklusive Krediten, Verkäufen und Nebengewerbe.
+        </p>
+        <div className="tools">
+          <label className="search">
+            <Search />
+            <input
+              placeholder="Buchung suchen"
+              aria-label="Buchung suchen"
+              value={search}
+              onChange={(e) => find(e.target.value)}
+            />
+          </label>
+          <select aria-label="Konto filtern" value={account} onChange={(e) => selectAccount(e.target.value)}>
+            <option value="">Alle Konten</option>
+            {data.plan.assets
+              .filter((a) => a.type === 'Guthaben')
+              .map((a) => (
+                <option key={a.id} value={a.id}>
+                  {a.name}
+                </option>
+              ))}
+          </select>
+          <Select
+            label="Art"
+            value={type}
+            set={filter}
+            options={['Alle', 'Ausgabe', 'Einnahme', 'Rücklage', 'Umbuchung']}
+          />
+        </div>
+        {list.map((p) => (
+          <Row
+            key={p.id}
+            title={p.name}
+            detail={[
+              p.category,
+              p.interval,
+              dateLabel(p.date),
+              p.end && 'bis ' + dateLabel(p.end),
+              p.status,
+              isBooked(p, p.date) ? 'Gebucht' : 'Geplant',
+              data.plan.assets.find((a) => a.id === p.account)?.name,
+            ]
+              .filter(Boolean)
+              .join(' · ')}
+            amount={p.type === 'Ausgabe' ? -share(p) : share(p)}
+            icon={<PaymentIcon category={p.category} />}
+            click={() => edit({ kind: 'payments', item: p })}
+          >
+            {more}
+          </Row>
+        ))}
+        {!list.length && <Empty text="Keine passenden Buchungen." />}
+      </Section>
+    </>
+  )
+}
+export function Calendar() {
+  const { data } = useApp()
+  const [period, set] = useState(month(today()))
+  const [status, filter] = useState('Alle')
+  const year = period.length === 4
+  const book = ledger(data.plan)
+  const months = year ? Array.from({ length: 12 }, (_, i) => month(shift(period + '-01-01', i))) : [period]
+  return (
+    <>
+      <div className="tools">
+        <PeriodSwitch period={period} set={set} />
+        <Add kind="payments" item={{ ...newPayment(), date: months[0] + '-01', interval: 'Einmalig' }} />
+      </div>
+      <Section
+        title="Geplante Zahlungen"
+        tools={
+          <Select
+            label="Status"
+            options={['Alle', 'Gebucht', 'Geplant', 'Bestätigt', 'Erwartet', 'Geschätzt', 'Hypothetisch']}
+            value={status}
+            set={filter}
+          />
+        }
+      >
+        {months.map((m) => {
+          return (
+            <div key={m}>
+              {year && <h3>{dateLabel(m + '-01', { month: 'long' })}</h3>}
+              <MonthEvents m={m} status={status} book={book} />
+            </div>
+          )
+        })}
+      </Section>
+    </>
+  )
+}
+export function MonthEvents({
+  m,
+  status = 'Alle',
+  book,
+}: {
+  m: string
+  status?: string
+  book: ReturnType<typeof ledger>
+}) {
+  const { data, edit, update } = useApp()
+  const plan = data.plan
+  const list = book
+    .events(m, true)
+    .filter((e) => status === 'Alle' || status === e.status || status === (e.booked ? 'Gebucht' : 'Geplant'))
+  const pots =
+    status === 'Alle' || status === 'Geplant' || status === 'Erwartet'
+      ? plan.pots.filter((p) => contribution(p, m) > 0 || p.changes.some((c) => month(c.date) === m))
+      : []
+  function change(e: (typeof list)[number]) {
+    const p = plan.payments.find((p) => p.id === e.id)
+    const l = plan.loans.find((l) => l.id === e.id)
+    const j = plan.jobs.find((j) => j.id === e.id)
+    const a = plan.assets.find((a) => a.id === e.id)
+    const r = plan.retirement.find((r) => r.id === e.id)
+    if (p) edit({ kind: 'payments', item: p, occurrence: p.interval === 'Einmalig' ? undefined : e.date })
+    else if (l) edit({ kind: 'loans', item: l })
+    else if (j) edit({ kind: 'jobs', item: j })
+    else if (a) edit({ kind: 'assets', item: a })
+    else if (r) edit({ kind: 'retirement', item: r })
+  }
+  function pay(id: string, date: string) {
+    const loans = plan.loans.map((l) => {
+      if (l.id !== id) return l
+      const rows = book.loans.find((x) => x.loan.id === id)!.rows
+      const paid = rows.filter((r) => r.date <= date).map((r) => r.date)
+      return { ...l, paid, bookedUntil: '', booked: l.payout ? true : l.booked }
+    })
+    update({ ...data, plan: { ...plan, loans } })
+  }
+  return (
+    <>
+      {list.map((e, i) => (
+        <div key={i} className="calendarEvent">
+          <Row
+            title={e.name}
+            detail={[
+              dateLabel(e.date),
+              e.type === 'Umbuchung' ? 'Umbuchung' : e.category,
+              e.status,
+              e.booked ? 'Gebucht' : 'Geplant',
+              plan.assets.find((a) => a.id === e.account)?.name,
+              e.type === 'Umbuchung' && plan.assets.find((a) => a.id === e.destination)?.name,
+            ]
+              .filter(Boolean)
+              .join(' · ')}
+            icon={<PaymentIcon category={e.category} />}
+            amount={e.flow || e.amount}
+            click={() => change(e)}
+          >
+            {more}
+          </Row>
+          {e.source === 'loan' && e.date <= today() && !e.booked && (
+            <button
+              onClick={() => {
+                if (confirm('Alle Kreditraten bis ' + dateLabel(e.date) + ' als erfolgt verbuchen?'))
+                  pay(e.id, e.date)
+              }}
+            >
+              Bis hier verbuchen
+            </button>
+          )}
+        </div>
+      ))}
+      {pots.map((p) => (
+        <Row
+          key={p.id}
+          title={p.name}
+          detail={p.changes.some((c) => month(c.date) === m) ? 'Geänderte Sparrate' : 'Geplante Sparrate'}
+          amount={contribution(p, m)}
+          click={() => edit({ kind: 'pots', item: p })}
+        >
+          {more}
+        </Row>
+      ))}
+      {!list.length && !pots.length && <p>Keine Zahlungen</p>}
+    </>
+  )
+}
+export function Business() {
+  const { data, update, edit } = useApp()
+  const [period, set] = useState(month(today()))
+  const [tax, setTax] = useState(String(data.plan.tax))
+  const b = business(data.plan, period)
+  const entries = data.plan.jobs
+    .filter((j) => j.date.startsWith(period))
+    .sort((a, b) => b.date.localeCompare(a.date))
+  function csv() {
+    const quote = (s: string) => '"' + (/^[\s]*[=+@-]/.test(s) ? "'" : '') + s.replaceAll('"', '""') + '"'
+    const lines = entries.map((j) =>
+      [
+        j.date,
+        quote(j.name),
+        j.type,
+        j.open || j.date > today() ? 'Offen' : 'Bezahlt',
+        j.amount.toFixed(2).replace('.', ','),
+      ].join(';'),
+    )
+    download(
+      'Nebengewerbe-' + period + '.csv',
+      '\uFEFF' + ['Datum;Auftrag;Art;Status;Betrag (EUR)', ...lines].join('\r\n'),
+      'text/csv;charset=utf-8',
+    )
+  }
+  return (
+    <>
+      <div className="tools">
+        <PeriodSwitch period={period} set={set} />
+        <button onClick={csv}>
+          <Download />
+          CSV
+        </button>
+        <Add kind="jobs" item={newJob()} />
+      </div>
+      <Metrics
+        items={[
+          ['Einnahmen', b.income],
+          ['Betriebsausgaben', -b.expense],
+          ['Gewinn', b.profit],
+          ['Offener Saldo', b.open],
+          ['Steuerrücklage', b.tax],
+          ['Nach Rücklage', b.profit - b.tax],
+        ]}
+      />
+      <Section title="Aufträge und Ausgaben">
+        <form
+          className="tools"
+          onSubmit={(e) => {
+            e.preventDefault()
+            update({ ...data, plan: { ...data.plan, tax: +tax } })
+          }}
+        >
+          <label>
+            Steuerrücklage (%)
+            <input
+              type="number"
+              step=".01"
+              min="0"
+              max="100"
+              required
+              value={tax}
+              onChange={(e) => setTax(e.target.value)}
+            />
+          </label>
+          <button>Übernehmen</button>
+        </form>
+        <p>
+          Bezahlt markierte Vorgänge fließen automatisch in das Haushaltsbudget ein. Offene Vorgänge sind in
+          der Prognose enthalten. Die Rücklage dient der Planung.
+        </p>
+        {entries.map((j) => (
+          <Row
+            key={j.id}
+            title={j.name}
+            detail={
+              dateLabel(j.date) + ' · ' + j.type + ' · ' + (j.open || j.date > today() ? 'Offen' : 'Bezahlt')
+            }
+            amount={j.type === 'Einnahme' ? j.amount : -j.amount}
+            click={() => edit({ kind: 'jobs', item: j })}
+          >
+            {more}
+          </Row>
+        ))}
+        {!entries.length && <Empty text="Keine Vorgänge in diesem Zeitraum." />}
+      </Section>
+    </>
+  )
+}

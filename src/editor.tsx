@@ -1,0 +1,685 @@
+import { useState, type ReactNode } from 'react'
+import { Plus, Trash2, X } from 'lucide-react'
+import {
+  asset,
+  retirement,
+  retirementTypes,
+  accountTypes,
+  loan,
+  car,
+  job,
+  pot,
+  payment,
+  categories,
+  intervals,
+  id,
+  today,
+  shift,
+  type Pot,
+  type Loan,
+  type Car,
+  type Payment,
+  type Asset,
+  type Job,
+} from './model.ts'
+import { schedule, carCosts } from './loans.ts'
+import { share, isBooked, paymentAmount } from './finance.ts'
+import { checkLinks } from './storage.ts'
+import { Modal, Money, labels, useApp, type Editor, type Entry } from './ui.tsx'
+
+const schemas = { assets: asset, loans: loan, cars: car, jobs: job, payments: payment, pots: pot, retirement }
+export function EditorDialog({ editor, close }: { editor: Editor; close: () => void }) {
+  const { data, update } = useApp()
+  const { kind, item, scenario, occurrence } = editor
+  const plan = scenario ? data.scenarios.find((s) => s.id === scenario)! : data.plan
+  const list = kind === 'cars' ? data.cars : plan[kind]
+  const exists = list.some((x) => x.id === item.id)
+  const [single, onlyThis] = useState(Boolean(occurrence))
+  const [monthlyDate, useMonth] = useState(false)
+  function singleEntry(date: string): Payment {
+    const original = item as Payment
+    const amount = paymentAmount({ ...original, split: 'Allein' }, date.slice(0, 7))
+    return {
+      ...original,
+      date,
+      amount,
+      interval: 'Einmalig',
+      end: '',
+      skipped: [],
+      changes: [],
+      booked: isBooked(original, date),
+      bookedUntil: '',
+    }
+  }
+  const [draft, set] = useState<Entry>(() => {
+    if (occurrence) return singleEntry(occurrence)
+    if (kind === 'payments') {
+      const payment = item as Payment
+      return { ...payment, booked: payment.interval === 'Einmalig' && isBooked(payment, payment.date) }
+    }
+    if (kind === 'assets' || kind === 'loans') {
+      const entry = item as Asset | Loan
+      const date = 'end' in entry ? entry.end : entry.start || shift(entry.date, -1)
+      return { ...entry, booked: entry.booked || Boolean(date && date <= entry.bookedUntil) }
+    }
+    return item
+  })
+  const [error, setError] = useState('')
+  const [numeric, inputs] = useState<Record<string, string>>({})
+  function commit(remove = false) {
+    const next = structuredClone(data)
+    const copy = scenario ? next.scenarios.find((s) => s.id === scenario)! : next.plan
+    const rows = kind === 'cars' ? next.cars : copy[kind]
+    const index = rows.findIndex((x) => x.id === item.id)
+    if (single) copy.payments[index].skipped.push(occurrence!)
+    if (remove) {
+      if (!single) rows.splice(index, 1)
+    } else {
+      const result = schemas[kind].safeParse(draft)
+      if (!result.success) {
+        setError(
+          result.error.issues[0].code === 'custom'
+            ? result.error.issues[0].message
+            : 'Bitte prüfe alle Pflichtfelder, Beträge und Zeiträume.',
+        )
+        return
+      }
+      if (kind === 'loans') {
+        try {
+          schedule(result.data as Loan)
+        } catch (e) {
+          setError((e as Error).message)
+          return
+        }
+      }
+      if (single) copy.payments.push({ ...(result.data as Payment), id: id() })
+      else if (index < 0) rows.push(result.data as never)
+      else rows[index] = result.data as never
+    }
+    try {
+      checkLinks(copy)
+      if (
+        !scenario &&
+        next.cars.some(
+          (c) => c.account && !copy.assets.some((a) => a.id === c.account && a.type === 'Guthaben'),
+        )
+      )
+        throw Error('Das Konto ist noch einem Fahrzeug zugeordnet.')
+    } catch (e) {
+      setError((e as Error).message)
+      return
+    }
+    update(next)
+    close()
+  }
+  function field(
+    key: string,
+    label: string,
+    options?: readonly string[] | 'date' | 'checkbox' | 'integer' | 'rate' | 'optional' | 'text',
+  ) {
+    const value = (draft as unknown as Record<string, string | number | boolean>)[key]
+    const change = (v: unknown) => {
+      const next = { ...draft, [key]: v }
+      if (kind === 'payments') {
+        const p = next as Payment
+        if (key === 'type' || key === 'allocation') p.destination = ''
+        if (p.type !== 'Einnahme') p.allocation = 'Keine'
+        if (p.status !== 'Bestätigt' || p.date > today() || p.interval !== 'Einmalig') p.booked = false
+        if (key === 'booked' && !v) p.bookedUntil = ''
+        if (p.type !== 'Ausgabe') {
+          p.split = 'Allein'
+          p.share = 0
+          p.fixed = false
+        }
+        if (p.interval === 'Einmalig') {
+          p.end = ''
+          p.changes = []
+        }
+      }
+      if (kind === 'jobs' && (next as Job).date > today()) (next as Job).open = true
+      if (kind === 'assets' && key === 'booked' && !v) (next as Asset).bookedUntil = ''
+      if (kind === 'assets' && key === 'end' && (!v || String(v) > today())) (next as Asset).booked = false
+      if (kind === 'loans' && (next as Loan).type === 'Bestehender Kredit') {
+        const l = next as Loan
+        l.down = 0
+        l.payout = false
+      }
+      if (kind === 'assets' && (next as Asset).type === 'Guthaben') {
+        const a = next as Asset
+        a.end = ''
+        a.sale = 0
+        if (key === 'type') a.growth = 0
+      }
+      set(next)
+    }
+    if (options === 'checkbox')
+      return (
+        <label className="check">
+          <input type="checkbox" checked={Boolean(value)} onChange={(e) => change(e.target.checked)} />
+          {label}
+        </label>
+      )
+    if (typeof value === 'number' && options !== 'integer')
+      return (
+        <label>
+          {label}
+          <input
+            type="text"
+            inputMode="decimal"
+            required
+            pattern={options === 'rate' ? '-?[0-9]+([.,][0-9]+)?' : '[0-9]+([.,][0-9]{1,2})?'}
+            value={numeric[key] ?? String(value).replace('.', ',')}
+            onFocus={(e) => e.target.select()}
+            onChange={(e) => {
+              const raw = e.target.value
+              inputs({ ...numeric, [key]: raw })
+              change(Number(raw.replace(',', '.')))
+            }}
+          />
+        </label>
+      )
+    return (
+      <label>
+        {label}
+        {typeof options === 'object' ? (
+          <select value={String(value)} onChange={(e) => change(e.target.value)}>
+            {options.map((o) => (
+              <option key={o}>{o}</option>
+            ))}
+          </select>
+        ) : (
+          <input
+            type={
+              options === 'text' ? 'text' : options === 'date' || options === 'optional' ? 'date' : 'number'
+            }
+            value={String(value)}
+            required={options !== 'optional'}
+            step={options === 'integer' ? 1 : options === 'rate' ? 'any' : '0.01'}
+            min={
+              options === 'rate'
+                ? -100
+                : options === 'integer'
+                  ? 1
+                  : typeof value === 'number'
+                    ? 0
+                    : undefined
+            }
+            inputMode={typeof value === 'number' ? 'decimal' : undefined}
+            maxLength={100}
+            onFocus={(e) => {
+              if (typeof value === 'number') e.target.select()
+            }}
+            onChange={(e) => change(typeof value === 'number' ? Number(e.target.value) : e.target.value)}
+          />
+        )}
+      </label>
+    )
+  }
+  const p = draft as Payment,
+    l = draft as Loan,
+    c = draft as Car,
+    a = draft as Asset,
+    j = draft as Job,
+    s = draft as Pot
+  const accounts = plan.assets.filter((a) => a.type === 'Guthaben')
+  function link(
+    key: 'account' | 'destination',
+    label: string,
+    options: { id: string; name: string }[],
+    required = false,
+  ) {
+    const value = (draft as Payment)[key]
+    return (
+      <label>
+        {label}
+        <select required={required} value={value} onChange={(e) => set({ ...draft, [key]: e.target.value })}>
+          <option value="">{required ? 'Bitte wählen' : 'Ohne Zuordnung'}</option>
+          {options.map((o) => (
+            <option key={o.id} value={o.id}>
+              {o.name}
+            </option>
+          ))}
+        </select>
+      </label>
+    )
+  }
+  let preview: ReactNode
+  if (kind === 'loans' && loan.safeParse(l).success) {
+    try {
+      const result = schedule(l)
+      preview = (
+        <p>
+          Monatsrate <Money value={result.monthly} /> · Kreditkosten <Money value={result.cost} />
+        </p>
+      )
+    } catch {}
+  }
+  if (kind === 'cars' && car.safeParse(c).success)
+    preview = (
+      <p>
+        Gesamtkosten für {c.years} Jahre <Money value={carCosts(c).total} />
+      </p>
+    )
+  return (
+    <Modal title={labels[kind] + (exists ? ' bearbeiten' : ' anlegen')} close={close}>
+      <form
+        onSubmit={(e) => {
+          e.preventDefault()
+          commit()
+        }}
+      >
+        {scenario && (
+          <p className="notice">Szenario · {data.scenarios.find((s) => s.id === scenario)?.name}</p>
+        )}
+        {occurrence && (
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={single}
+              onChange={(e) => {
+                onlyThis(e.target.checked)
+                inputs({})
+                set(e.target.checked ? singleEntry(occurrence) : item)
+              }}
+            />
+            Nur diesen Termin bearbeiten
+          </label>
+        )}
+        <div className="fields">
+          {field(
+            'name',
+            kind === 'jobs' ? 'Auftrag oder Beschreibung' : kind === 'cars' ? 'Fahrzeugname' : 'Bezeichnung',
+            'text',
+          )}
+          {kind === 'payments' && (
+            <>
+              {field('type', 'Art', ['Ausgabe', 'Einnahme', 'Rücklage', 'Umbuchung'])}
+              {field('category', 'Kategorie', [...new Set([...categories, ...data.categories, p.category])])}
+              {field('amount', 'Betrag (€)')}
+              <label className="check">
+                <input
+                  type="checkbox"
+                  checked={monthlyDate}
+                  onChange={(e) => {
+                    useMonth(e.target.checked)
+                    if (e.target.checked) set({ ...p, date: p.date.slice(0, 7) + '-01' })
+                  }}
+                />
+                Monat statt Tag wählen
+              </label>
+              {monthlyDate ? (
+                <label>
+                  Erster Monat
+                  <input
+                    type="month"
+                    value={p.date.slice(0, 7)}
+                    required
+                    onChange={(e) => set({ ...p, date: e.target.value + '-01', booked: false })}
+                  />
+                </label>
+              ) : (
+                field('date', 'Erste Fälligkeit', 'date')
+              )}
+              {!single && field('interval', 'Wiederholung', intervals)}
+              {p.interval !== 'Einmalig' && field('end', 'Ende (optional)', 'optional')}
+              {p.skipped.length > 0 && <p>Ausgenommene Termine · {p.skipped.join(', ')}</p>}
+              {field('status', 'Status', ['Bestätigt', 'Erwartet', 'Geschätzt', 'Hypothetisch'])}
+              {link(
+                'account',
+                p.type === 'Umbuchung' ? 'Von Konto' : 'Konto',
+                accounts,
+                p.type === 'Umbuchung',
+              )}
+              {p.type === 'Umbuchung' &&
+                link(
+                  'destination',
+                  'Auf Konto',
+                  accounts.filter((x) => x.id !== p.account),
+                  true,
+                )}
+              {p.type === 'Einnahme' && (
+                <>
+                  {field('allocation', 'Anteil zuweisen', ['Keine', 'Konto', 'Spartopf', 'Sondertilgung'])}
+                  {p.allocation !== 'Keine' && (
+                    <>
+                      {link(
+                        'destination',
+                        'Ziel',
+                        p.allocation === 'Spartopf'
+                          ? plan.pots
+                          : p.allocation === 'Sondertilgung'
+                            ? plan.loans
+                            : accounts.filter((x) => x.id !== p.account),
+                        true,
+                      )}
+                      {field('percent', 'Anteil (%)')}
+                    </>
+                  )}
+                </>
+              )}
+              {p.status === 'Bestätigt' &&
+                p.date <= today() &&
+                p.interval === 'Einmalig' &&
+                field('booked', 'Als erfolgt verbuchen', 'checkbox')}
+              {p.interval !== 'Einmalig' && (
+                <p className="wide">Einzelne Fälligkeiten im Finanzkalender als erfolgt verbuchen.</p>
+              )}
+              {p.type === 'Ausgabe' && (
+                <>
+                  {field('fixed', 'Fixkosten', 'checkbox')}
+                  {field('split', 'Kostenaufteilung', ['Allein', 'Prozent', 'Festbetrag'])}
+                  {p.split !== 'Allein' &&
+                    field('share', p.split === 'Prozent' ? 'Mein Anteil (%)' : 'Mein Anteil (€)')}
+                </>
+              )}
+            </>
+          )}
+          {kind === 'assets' && (
+            <>
+              {field('type', 'Art', ['Guthaben', 'Wertpapierdepot', 'Aktien', 'Anlage', 'Fahrzeug'])}
+              {a.type === 'Guthaben' && field('accountType', 'Kontotyp', accountTypes)}
+              {field('amount', a.type === 'Guthaben' ? 'Anfangsbestand (€)' : 'Wert (€)')}
+              {field('date', 'Stichtag', 'date')}
+              <label>
+                Farbe
+                <input type="color" value={a.color} onChange={(e) => set({ ...a, color: e.target.value })} />
+              </label>
+              {a.type === 'Guthaben' && field('growth', 'Zinssatz pro Jahr (%)', 'rate')}
+              {a.type !== 'Guthaben' && (
+                <>
+                  {field('growth', 'Wertentwicklung pro Jahr (%)', 'rate')}
+                  {field('end', 'Verkaufsdatum (optional)', 'optional')}
+                  {a.end && field('sale', 'Verkaufserlös (€)')}
+                  {a.end && link('account', 'Erlös auf Konto', accounts)}
+                  {a.end && a.end <= today() && field('booked', 'Verkauf erfolgt', 'checkbox')}
+                </>
+              )}
+            </>
+          )}
+          {kind === 'retirement' && (
+            <>
+              {field('type', 'Vorsorgeart', retirementTypes)}
+              {field('amount', 'Aktueller Vertragswert (€)')}
+              {field('monthly', 'Monatlicher Eigenbeitrag (€)')}
+              {field('employer', 'Arbeitgeberzuschuss (€)')}
+              {field('date', 'Beitragsbeginn', 'date')}
+              {field('end', 'Beitragsende (optional)', 'optional')}
+              {field('pension', 'Monatliche Bruttorente (€)')}
+              {field('payout', 'Einmalige Bruttoauszahlung (€)')}
+              {field('growth', 'Wertentwicklung pro Jahr (%)', 'rate')}
+              {field('tax', 'Steuer auf Auszahlungen (%)', 'rate')}
+              {link('account', 'Konto für Beiträge und Leistungen', accounts)}
+            </>
+          )}
+          {kind === 'pots' && (
+            <>
+              {field('amount', 'Aktueller Betrag (€)')}
+              {field('target', 'Sparziel (€)')}
+              {field('monthly', 'Monatliche Einzahlung (€)')}
+              {field('deadline', 'Zieldatum (optional)', 'optional')}
+              {field('emergency', 'Frei verfügbare Notfallreserve', 'checkbox')}
+              {link('account', 'Konto', accounts)}
+            </>
+          )}
+          {(kind === 'pots' ||
+            kind === 'retirement' ||
+            (kind === 'payments' && p.interval !== 'Einmalig')) && (
+            <>
+              <div className="sectionHead wide">
+                <h3>
+                  {kind === 'pots'
+                    ? 'Sparrate ändern'
+                    : kind === 'payments'
+                      ? 'Betrag ändern'
+                      : 'Eigenbeitrag ändern'}
+                </h3>
+                <button
+                  type="button"
+                  onClick={() =>
+                    set({
+                      ...s,
+                      changes: [
+                        ...s.changes,
+                        {
+                          date: shift(today(), s.changes.length + 1),
+                          monthly: kind === 'payments' ? p.amount : s.monthly,
+                        },
+                      ],
+                    })
+                  }
+                >
+                  <Plus />
+                  Hinzufügen
+                </button>
+              </div>
+              {s.changes.map((change, i) => {
+                const changeRate = (part: Partial<typeof change>) =>
+                  set({ ...s, changes: s.changes.map((v, k) => (k === i ? { ...v, ...part } : v)) })
+                return (
+                  <div key={i} className="wide fields extra">
+                    <label>
+                      Ab Monat
+                      <input
+                        type="month"
+                        required
+                        value={change.date.slice(0, 7)}
+                        onChange={(e) => changeRate({ date: e.target.value + '-01' })}
+                      />
+                    </label>
+                    <label>
+                      {kind === 'payments' ? 'Neuer Betrag (€)' : 'Neue Rate (€)'}
+                      <input
+                        type="number"
+                        min="0"
+                        step=".01"
+                        required
+                        value={change.monthly}
+                        onChange={(e) => changeRate({ monthly: +e.target.value })}
+                      />
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => set({ ...s, changes: s.changes.filter((_, k) => k !== i) })}
+                    >
+                      <X />
+                      Entfernen
+                    </button>
+                  </div>
+                )
+              })}
+            </>
+          )}
+          {kind === 'jobs' && (
+            <>
+              {field('type', 'Art', ['Einnahme', 'Betriebsausgabe'])}
+              {field('amount', 'Betrag (€)')}
+              {field('date', j.open ? 'Voraussichtliche Zahlung' : 'Zahlungstag', 'date')}
+              {j.date <= today() ? (
+                field('open', 'Zahlung ausstehend', 'checkbox')
+              ) : (
+                <p>Geplant · Zahlung ausstehend</p>
+              )}
+              {link('account', 'Konto', accounts)}
+            </>
+          )}
+          {kind === 'loans' && (
+            <>
+              {field('type', 'Kreditart', [
+                'Ratenkredit',
+                'Autofinanzierung',
+                'Schlussratenkredit',
+                'Bauspardarlehen',
+                'Bestehender Kredit',
+              ])}
+              {field('amount', l.type === 'Bestehender Kredit' ? 'Restschuld (€)' : 'Kreditbetrag (€)')}
+              {l.type !== 'Bestehender Kredit' && field('down', 'Anzahlung (€)')}
+              {field('interest', 'Zinsart', ['Sollzins', 'Effektivzins'])}
+              {field('rate', 'Jahreszins (%)', 'rate')}
+              {field('months', 'Laufzeit (Monate)', 'integer')}
+              {field('date', 'Erste Rate', 'date')}
+              {field('monthly', 'Monatsrate (€) · 0 = automatisch')}
+              {field('balloon', 'Schlussrate (€)')}
+              {field('fee', 'Gebühren (€)')}
+              {field('start', 'Kreditbeginn (optional)', 'optional')}
+              {link('account', 'Konto für Kreditraten', accounts)}
+              {l.payout &&
+                (l.start || shift(l.date, -1)) <= today() &&
+                field('booked', 'Auszahlung erfolgt', 'checkbox')}
+              {l.type !== 'Bestehender Kredit' &&
+                field('payout', 'Auszahlung ins Guthaben buchen', 'checkbox')}
+              {field('mode', 'Bei Sondertilgung', ['Laufzeit verkürzen', 'Rate reduzieren'])}
+            </>
+          )}
+          {kind === 'cars' && (
+            <>
+              {link('account', 'Konto für Kauf und Unterhalt', accounts)}
+              {field('keep', 'Bisheriges Fahrzeug behalten', 'checkbox')}
+              {field('price', c.keep ? 'Aktueller Fahrzeugwert (€)' : 'Kaufpreis (€)')}
+              {field('list', 'Listenpreis (€)')}
+              {!c.keep && (
+                <>
+                  {field('trade', 'Inzahlungnahme (€)')}
+                  {field('capital', 'Eigenkapital (€)')}
+                  {field('rate', 'Sollzins (%)', 'rate')}
+                  {field('months', 'Kreditlaufzeit (Monate)', 'integer')}
+                  {field('balloon', 'Schlussrate (€)')}
+                  {field('fee', 'Gebühren (€)')}
+                </>
+              )}
+              {field('years', 'Haltedauer (1–10 Jahre)', 'integer')}
+              {field('method', 'Wertentwicklung', ['Restwert', 'Wertverlust pro Jahr'])}
+              {c.method === 'Restwert'
+                ? field('residual', 'Restwert am Ende (€)')
+                : field('loss', 'Wertverlust pro Jahr (%)', 'rate')}
+              <h3 className="wide">Unterhalt</h3>
+              {field('fuel', 'Strom / Kraftstoff monatlich (€)')}
+              {field('insurance', 'Versicherung jährlich (€)')}
+              {field('service', 'Service jährlich (€)')}
+              {field('tuv', 'TÜV jährlich (€)')}
+              {field('warranty', 'Garantie jährlich (€)')}
+              {field('tires', 'Reifen jährlich (€)')}
+              {field('wear', 'Verschleiß jährlich (€)')}
+            </>
+          )}
+        </div>
+        {kind === 'assets' && a.type === 'Guthaben' && (
+          <p>
+            Anfangsbestand vor den Buchungen am Stichtag. Zinsen fließen als Schätzung in die Prognose ein.
+          </p>
+        )}
+        {kind === 'payments' && (
+          <p>
+            Mein Anteil <Money value={share(p)} /> ·{' '}
+            {p.type === 'Umbuchung'
+              ? 'Interner Transfer ohne Budgetwirkung'
+              : p.type === 'Rücklage'
+                ? 'Zusätzlich zu Spartöpfen zurückgelegtes Geld'
+                : 'Erst verbuchte Zahlungen verändern den Kontostand.'}
+          </p>
+        )}
+        {kind === 'loans' && (
+          <>
+            <div className="sectionHead">
+              <h3>Sondertilgungen</h3>
+              <button
+                type="button"
+                onClick={() =>
+                  set({
+                    ...l,
+                    extras: [...l.extras, { amount: 0, at: 1, interval: 'Einmalig', full: false }],
+                  })
+                }
+              >
+                <Plus />
+                Hinzufügen
+              </button>
+            </div>
+            {l.extras.map((x, i) => {
+              const change = (part: Partial<typeof x>) =>
+                set({ ...l, extras: l.extras.map((v, k) => (k === i ? { ...v, ...part } : v)) })
+              return (
+                <div key={i} className="fields extra">
+                  <label>
+                    Ratenmonat
+                    <input
+                      type="number"
+                      min="1"
+                      max={l.months}
+                      value={x.at}
+                      onChange={(e) => change({ at: +e.target.value })}
+                    />
+                  </label>
+                  {!x.full && (
+                    <>
+                      <label>
+                        Betrag (€)
+                        <input
+                          type="number"
+                          min="0.01"
+                          step=".01"
+                          required
+                          value={x.amount}
+                          onChange={(e) => change({ amount: +e.target.value })}
+                        />
+                      </label>
+                      <label>
+                        Wiederholung
+                        <select
+                          value={x.interval}
+                          onChange={(e) => change({ interval: e.target.value as typeof x.interval })}
+                        >
+                          {intervals.map((o) => (
+                            <option key={o}>{o}</option>
+                          ))}
+                        </select>
+                      </label>
+                    </>
+                  )}
+                  <label className="check">
+                    <input
+                      type="checkbox"
+                      checked={x.full}
+                      onChange={(e) => change({ full: e.target.checked, interval: 'Einmalig' })}
+                    />
+                    Vollständig ablösen
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => set({ ...l, extras: l.extras.filter((_, k) => k !== i) })}
+                  >
+                    <X />
+                    Entfernen
+                  </button>
+                </div>
+              )
+            })}
+            <p>
+              Ohne Startdatum gilt die Schuld sofort. Bei gewählter Auszahlung gilt stattdessen der Vormonat
+              der ersten Rate. Die manuelle Rate bestimmt den tatsächlichen Restbetrag im letzten Monat.
+              Gebühren fallen mit der ersten Rate an.
+            </p>
+          </>
+        )}
+        {preview}
+        {error && <p role="alert">{error}</p>}
+        <div className="actions">
+          {exists && (
+            <button
+              type="button"
+              className="danger"
+              onClick={() => {
+                if (confirm('Diesen Eintrag löschen?')) commit(true)
+              }}
+            >
+              <Trash2 />
+              Löschen
+            </button>
+          )}
+          <button type="submit" className="primary">
+            Speichern
+          </button>
+        </div>
+      </form>
+    </Modal>
+  )
+}

@@ -1,0 +1,387 @@
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
+import { ArrowUpRight, ArrowDownLeft, ChevronLeft, ChevronRight, Ellipsis, Plus, X } from 'lucide-react'
+import {
+  type Data,
+  type Plan,
+  type Loan,
+  type Asset,
+  type Payment,
+  type Job,
+  type Pot,
+  type Retirement,
+  type Car,
+  month,
+  shift,
+  today,
+} from './model.ts'
+
+export type Entry = Loan | Asset | Payment | Job | Pot | Car | Retirement
+export type Kind = keyof Omit<Plan, 'tax' | 'profile'> | 'cars'
+export type Editor = { kind: Kind; item: Entry; scenario?: string; occurrence?: string }
+export const titles = {
+  retirement: 'Altersvorsorge',
+  assets: 'Vermögen',
+  payments: 'Haushaltsbuch',
+  loans: 'Kredite',
+  pots: 'Spartöpfe',
+  jobs: 'Nebengewerbe',
+  cars: 'Autokauf',
+}
+export const labels = {
+  retirement: 'Vorsorgeprodukt',
+  assets: 'Vermögenswert',
+  payments: 'Buchung',
+  loans: 'Kredit',
+  pots: 'Spartopf',
+  jobs: 'Geschäftsvorgang',
+  cars: 'Fahrzeug',
+}
+export const context = createContext<{
+  data: Data
+  update: (d: Data) => void
+  edit: (e: Editor) => void
+  go: (page: string) => void
+  examples: () => void
+  selectScenario: (id: string) => void
+  active: string
+}>(null!)
+export const useApp = () => useContext(context)
+const currency = new Intl.NumberFormat('de-DE', { style: 'currency', currency: 'EUR' })
+export const euro = (n: number) => currency.format(n)
+export const dateLabel = (date: string, options: Intl.DateTimeFormatOptions = { dateStyle: 'medium' }) =>
+  new Date(date + 'T12:00:00').toLocaleDateString('de-DE', options)
+export const periodLabel = (m: string) =>
+  m.length === 4 ? m : dateLabel(m + '-01', { month: 'long', year: 'numeric' })
+export function Money({ value, negative = false }: { value: number; negative?: boolean }) {
+  const { data } = useApp()
+  return (
+    <span className={value < 0 || negative ? 'negative' : ''}>
+      {data.private ? '•••• €' : euro(Math.round(value * 100) === 0 ? 0 : value)}
+    </span>
+  )
+}
+export function Modal({ title, close, children }: { title: string; close: () => void; children: ReactNode }) {
+  const ref = useRef<HTMLDialogElement>(null)
+  useEffect(() => {
+    const dialog = ref.current!
+    dialog.showModal()
+    return () => dialog.close()
+  }, [])
+  return (
+    <dialog ref={ref} aria-label={title} onCancel={close}>
+      <div className="dialogHead">
+        <h2>{title}</h2>
+        <button className="icon" aria-label="Schließen" onClick={close}>
+          <X />
+        </button>
+      </div>
+      {children}
+    </dialog>
+  )
+}
+export function Add({ kind, item, scenario }: { kind: Kind; item: Entry; scenario?: string }) {
+  const { edit } = useApp()
+  return (
+    <button className="primary" onClick={() => edit({ kind, item, scenario })}>
+      <Plus />
+      {labels[kind]} anlegen
+    </button>
+  )
+}
+export function Section({
+  title,
+  children,
+  tools,
+}: {
+  title: string
+  children: ReactNode
+  tools?: ReactNode
+}) {
+  return (
+    <section className="card">
+      <div className="sectionHead">
+        <h2>{title}</h2>
+        {tools}
+      </div>
+      {children}
+    </section>
+  )
+}
+export function Metrics({ items }: { items: [string, number][] }) {
+  return (
+    <div className="metrics">
+      {items.map(([label, value]) => (
+        <div key={label} className="card">
+          <small>{label}</small>
+          <strong>
+            <Money value={value} />
+          </strong>
+        </div>
+      ))}
+    </div>
+  )
+}
+export function Row({
+  title,
+  detail,
+  amount,
+  click,
+  icon,
+  children,
+}: {
+  title: string
+  detail: string
+  amount?: number
+  click?: () => void
+  icon?: ReactNode
+  children?: ReactNode
+}) {
+  const content = (
+    <>
+      {icon || (
+        <span className={'symbol ' + (amount && amount < 0 ? 'red' : '')}>
+          {amount && amount < 0 ? <ArrowUpRight /> : <ArrowDownLeft />}
+        </span>
+      )}
+      <span className="grow">
+        <b>{title}</b>
+        <small>{detail}</small>
+      </span>
+      {amount !== undefined && (
+        <b>
+          <Money value={amount} />
+        </b>
+      )}
+      {children}
+    </>
+  )
+  return click ? (
+    <button className="row" onClick={click}>
+      {content}
+    </button>
+  ) : (
+    <div className="row">{content}</div>
+  )
+}
+export function Pager({
+  period,
+  set,
+  year = false,
+}: {
+  period: string
+  set: (m: string) => void
+  year?: boolean
+}) {
+  const move = (d: number) => set(year ? String(Number(period) + d) : month(shift(period + '-01', d)))
+  return (
+    <div className="pager">
+      <button className="icon" aria-label="Zurück" onClick={() => move(-1)}>
+        <ChevronLeft />
+      </button>
+      <label>
+        {periodLabel(period)}
+        <input
+          aria-label="Zeitraum"
+          type={year ? 'number' : 'month'}
+          min={year ? '1900' : '1900-01'}
+          max={year ? '8999' : '8999-12'}
+          value={period}
+          onChange={(e) => {
+            if (e.target.value.length === period.length) set(e.target.value)
+          }}
+        />
+      </label>
+      <button className="icon" aria-label="Weiter" onClick={() => move(1)}>
+        <ChevronRight />
+      </button>
+    </div>
+  )
+}
+export function Empty({ text, children }: { text: string; children?: ReactNode }) {
+  return (
+    <div className="empty">
+      <p>{text}</p>
+      {children}
+    </div>
+  )
+}
+export function Select({
+  value,
+  set,
+  options,
+  label,
+}: {
+  value: string
+  set: (v: string) => void
+  options: string[]
+  label: string
+}) {
+  return (
+    <select value={value} onChange={(e) => set(e.target.value)} aria-label={label}>
+      {options.map((o) => (
+        <option key={o}>{o}</option>
+      ))}
+    </select>
+  )
+}
+export function PeriodSwitch({ period, set }: { period: string; set: (p: string) => void }) {
+  const year = period.length === 4
+  return (
+    <div className="tools">
+      <Select
+        value={year ? 'Jahr' : 'Monat'}
+        options={['Monat', 'Jahr']}
+        set={(v) => set(v === 'Jahr' ? period.slice(0, 4) : period + '-' + today().slice(5, 7))}
+        label="Ansicht"
+      />
+      <Pager period={period} set={set} year={year} />
+    </div>
+  )
+}
+export const more = <Ellipsis size={18} />
+
+const colors = ['#498675', '#c58a38', '#a94c65', '#577ea8', '#8769aa', '#558ca3', '#be673c']
+export function Chart({ series, dates }: { series: { name: string; values: number[] }[]; dates: string[] }) {
+  const { data } = useApp()
+  const ref = useRef<HTMLCanvasElement>(null)
+  const [cursor, setCursor] = useState(-1)
+  const [hidden, hide] = useState<string[]>([])
+  const visible = series.filter((s) => !hidden.includes(s.name))
+  const selected = cursor >= 0 && cursor < dates.length ? cursor : dates.length - 1
+  const values = visible.flatMap((s) => s.values)
+  const min = Math.min(0, ...values),
+    max = Math.max(1, ...values)
+  const step = 10 ** Math.floor(Math.log10((max - min) / 4))
+  const grid = [1, 2, 2.5, 5, 10].find((x) => x * step >= (max - min) / 4)! * step
+  const start = Math.floor(min / grid) * grid,
+    finish = Math.ceil(max / grid) * grid
+  const pad = data.private ? 10 : 58
+  useEffect(() => {
+    const canvas = ref.current!
+    const draw = () => {
+      const w = canvas.clientWidth,
+        h = canvas.clientHeight,
+        scale = window.devicePixelRatio
+      canvas.width = w * scale
+      canvas.height = h * scale
+      const c = canvas.getContext('2d')!
+      c.scale(scale, scale)
+      c.font = '11px Inter, sans-serif'
+      const x = (i: number) => pad + ((w - pad - 30) * i) / Math.max(1, dates.length - 1)
+      const y = (v: number) => 12 + ((h - 42) * (finish - v)) / (finish - start)
+      const style = getComputedStyle(canvas)
+      c.fillStyle = style.getPropertyValue('--muted')
+      c.strokeStyle = style.getPropertyValue('--line')
+      for (let v = start; v <= finish + grid / 10; v += grid) {
+        c.beginPath()
+        c.setLineDash([4, 4])
+        c.moveTo(pad, y(v))
+        c.lineTo(w - 10, y(v))
+        c.stroke()
+        if (!data.private)
+          c.fillText(
+            Math.abs(v) >= 1000 ? Number((v / 1000).toFixed(2)) + 'k' : String(Number(v.toFixed(2))),
+            0,
+            y(v) + 4,
+          )
+      }
+      c.setLineDash([])
+      c.textAlign = 'center'
+      const count = Math.min(dates.length, Math.max(2, Math.floor((w - pad) / 68)))
+      for (let i = 0; i < count; i++) {
+        const j = Math.round((i * (dates.length - 1)) / Math.max(count - 1, 1))
+        c.fillText(
+          dateLabel(dates[j], dates.length > 12 ? { month: 'short', year: '2-digit' } : { month: 'short' }),
+          x(j),
+          h - 6,
+        )
+      }
+      for (const s of visible) {
+        const color = colors[series.indexOf(s) % colors.length]
+        c.beginPath()
+        s.values.forEach((v, i) => c.lineTo(x(i), y(v)))
+        c.strokeStyle = color
+        c.lineWidth = 2.5
+        c.lineJoin = 'round'
+        c.stroke()
+        if (data.chart === 'Fläche' && visible.length === 1) {
+          c.lineTo(x(dates.length - 1), y(0))
+          c.lineTo(x(0), y(0))
+          const g = c.createLinearGradient(0, 0, 0, h)
+          g.addColorStop(0, color + '55')
+          g.addColorStop(1, color + '05')
+          c.fillStyle = g
+          c.fill()
+        }
+        c.beginPath()
+        c.arc(x(selected), y(s.values[selected]), 4, 0, Math.PI * 2)
+        c.fillStyle = color
+        c.fill()
+      }
+    }
+    const obs = new ResizeObserver(draw)
+    obs.observe(canvas)
+    draw()
+    return () => obs.disconnect()
+  })
+  return (
+    <div className="plot">
+      <div className="legend">
+        {series.map((s, i) => (
+          <button
+            key={i}
+            aria-pressed={!hidden.includes(s.name)}
+            onClick={() =>
+              hide(hidden.includes(s.name) ? hidden.filter((x) => x !== s.name) : [...hidden, s.name])
+            }
+          >
+            <i style={{ background: colors[i % colors.length] }} />
+            {s.name}
+          </button>
+        ))}
+      </div>
+      <canvas
+        ref={ref}
+        tabIndex={0}
+        role="slider"
+        aria-label="Diagrammzeitpunkt"
+        aria-valuemin={1}
+        aria-valuemax={dates.length}
+        aria-valuenow={selected + 1}
+        aria-valuetext={periodLabel(month(dates[selected]))}
+        onKeyDown={(e) => {
+          if (['ArrowRight', 'ArrowLeft'].includes(e.key)) {
+            e.preventDefault()
+            setCursor(Math.max(0, Math.min(dates.length - 1, selected + (e.key === 'ArrowRight' ? 1 : -1))))
+          }
+        }}
+        onPointerMove={(e) =>
+          setCursor(
+            Math.min(
+              dates.length - 1,
+              Math.max(
+                0,
+                Math.round(
+                  ((e.nativeEvent.offsetX - pad) / (e.currentTarget.clientWidth - pad - 30)) *
+                    (dates.length - 1),
+                ),
+              ),
+            ),
+          )
+        }
+        onPointerLeave={() => setCursor(-1)}
+      />
+      <div className="chartValues">
+        <small>{periodLabel(month(dates[selected]))}</small>
+        {visible.map((s, i) => (
+          <span key={i}>
+            {s.name}{' '}
+            <b>
+              <Money value={s.values[selected]} />
+            </b>
+          </span>
+        ))}
+      </div>
+    </div>
+  )
+}
