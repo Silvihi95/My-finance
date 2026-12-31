@@ -1,7 +1,11 @@
 import { useState } from 'react'
 import { Download, Search } from 'lucide-react'
 import { month, shift, today, newPayment, newJob } from './model.ts'
-import { business, ledger, share, isBooked, contribution } from './finance.ts'
+import { business, ledger, monthRows, occurrence, paymentAmount, isBooked } from './finance.ts'
+import { MonthReview } from './monthly.tsx'
+import { BudgetRing } from './insights.tsx'
+import { notice } from './contracts.tsx'
+import { potRate } from './savings.ts'
 import { download } from './storage.ts'
 import {
   Add,
@@ -25,10 +29,12 @@ export function Book() {
   const [account, selectAccount] = useState('')
   const [type, filter] = useState('Alle')
   const book = ledger(data.plan)
-  const b = book.budget(m, true)
+  const b = monthRows(data.plan, [m])[0]
+  const snap = book.snapshot(today())
   const list = data.plan.payments
     .filter(
       (p) =>
+        Boolean(occurrence(p, m)) &&
         (type === 'Alle' || p.type === type) &&
         (!account || p.account === account || p.destination === account) &&
         (p.name + ' ' + p.category).toLowerCase().includes(search.toLowerCase()),
@@ -47,9 +53,18 @@ export function Book() {
           ['Variable Kosten', -b.variable],
           ['Sparrate', b.saving],
           ['Frei verfügbar', b.free],
+          ['Zusätzliches Sparpotenzial', b.potential],
+          ['Aktuelle Ersparnisse', snap.savings],
+          ...(b.known
+            ? ([
+                [b.estimated ? 'Ersparnisse · Prognose' : 'Ersparnisse · Monatsende', b.savings],
+                [b.estimated ? 'Kontostand · Prognose' : 'Kontostand · Monatsende', b.cash],
+              ] as [string, number][])
+            : []),
           ['Zahlungssaldo', b.actual],
         ]}
       />
+      {!b.known && <p>Für diesen Monat fehlen historische Kontostände.</p>}
       <Section title="Buchungen">
         <p>
           Das Monatsbudget enthält geplante Beträge und verteilt regelmäßige Beträge gleichmäßig. Der
@@ -79,7 +94,7 @@ export function Book() {
             label="Art"
             value={type}
             set={filter}
-            options={['Alle', 'Ausgabe', 'Einnahme', 'Rücklage', 'Umbuchung']}
+            options={['Alle', 'Ausgabe', 'Einnahme', 'Rücklage', 'Umbuchung', 'Entnahme', 'Abgleich']}
           />
         </div>
         {list.map((p) => (
@@ -89,23 +104,35 @@ export function Book() {
             detail={[
               p.category,
               p.interval,
-              dateLabel(p.date),
+              dateLabel(occurrence(p, m)),
               p.end && 'bis ' + dateLabel(p.end),
               p.status,
-              isBooked(p, p.date) ? 'Gebucht' : 'Geplant',
+              isBooked(p, occurrence(p, m)) ? 'Gebucht' : 'Geplant',
               data.plan.assets.find((a) => a.id === p.account)?.name,
             ]
               .filter(Boolean)
               .join(' · ')}
-            amount={p.type === 'Ausgabe' ? -share(p) : share(p)}
+            amount={
+              p.correction
+                ? p.correction.after - p.correction.before
+                : (p.type === 'Ausgabe' ? -1 : 1) * paymentAmount(p, m)
+            }
             icon={<PaymentIcon category={p.category} />}
-            click={() => edit({ kind: 'payments', item: p })}
+            click={() =>
+              edit({
+                kind: 'payments',
+                item: p,
+                occurrence: p.interval === 'Einmalig' ? undefined : occurrence(p, m),
+              })
+            }
           >
             {more}
           </Row>
         ))}
         {!list.length && <Empty text="Keine passenden Buchungen." />}
       </Section>
+      <MonthReview key={m} m={m} book={book} />
+      <BudgetRing plan={data.plan} m={m} />
     </>
   )
 }
@@ -161,7 +188,7 @@ export function MonthEvents({
     .filter((e) => status === 'Alle' || status === e.status || status === (e.booked ? 'Gebucht' : 'Geplant'))
   const pots =
     status === 'Alle' || status === 'Geplant' || status === 'Erwartet'
-      ? plan.pots.filter((p) => contribution(p, m) > 0 || p.changes.some((c) => month(c.date) === m))
+      ? plan.pots.filter((p) => potRate(p, m) > 0 || p.changes.some((c) => month(c.date) === m))
       : []
   function change(e: (typeof list)[number]) {
     const p = plan.payments.find((p) => p.id === e.id)
@@ -186,6 +213,17 @@ export function MonthEvents({
   }
   return (
     <>
+      {status === 'Alle' &&
+        plan.payments
+          .filter((p) => notice(p).startsWith(m))
+          .map((p) => (
+            <Row
+              key={p.id}
+              title={p.name}
+              detail={'Kündigungsfrist · ' + dateLabel(notice(p))}
+              click={() => edit({ kind: 'payments', item: p })}
+            />
+          ))}
       {list.map((e, i) => (
         <div key={i} className="calendarEvent">
           <Row
@@ -216,6 +254,30 @@ export function MonthEvents({
               Bis hier verbuchen
             </button>
           )}
+          {e.source === 'payment' && !e.booked && (
+            <div className="tools">
+              {e.status !== 'Bestätigt' && (
+                <button
+                  onClick={() =>
+                    update({
+                      ...data,
+                      plan: {
+                        ...plan,
+                        payments: plan.payments.map((p) =>
+                          p.id === e.id ? { ...p, status: 'Bestätigt' } : p,
+                        ),
+                      },
+                    })
+                  }
+                >
+                  Bestätigen
+                </button>
+              )}
+              <button onClick={() => change(e)}>
+                {e.date <= today() ? 'Verbuchen oder verschieben' : 'Verschieben'}
+              </button>
+            </div>
+          )}
         </div>
       ))}
       {pots.map((p) => (
@@ -223,7 +285,7 @@ export function MonthEvents({
           key={p.id}
           title={p.name}
           detail={p.changes.some((c) => month(c.date) === m) ? 'Geänderte Sparrate' : 'Geplante Sparrate'}
-          amount={contribution(p, m)}
+          amount={potRate(p, m)}
           click={() => edit({ kind: 'pots', item: p })}
         >
           {more}

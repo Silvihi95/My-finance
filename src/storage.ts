@@ -1,9 +1,10 @@
-import { database, today, type Data, type Plan } from './model.ts'
+import { database, today, defaultPurpose, type Data, type Plan } from './model.ts'
 import { schedule } from './loans.ts'
 
 export function validate(raw: unknown) {
   const legacy = typeof raw === 'object' && raw !== null && 'version' in raw && raw.version === 1
-  const data = database.parse(legacy ? { ...raw, version: 2 } : raw)
+  const previous = typeof raw === 'object' && raw !== null && 'version' in raw && raw.version === 2
+  const data = database.parse(legacy || previous ? { ...raw, version: 3 } : raw)
   for (const p of [data.plan, ...data.scenarios]) {
     if (legacy) {
       for (const entry of [...p.assets, ...p.loans, ...p.payments]) entry.bookedUntil = today()
@@ -13,18 +14,33 @@ export function validate(raw: unknown) {
           if (/tagesgeld/i.test(a.name)) a.accountType = 'Tagesgeld'
         }
     }
+    if (legacy || previous) {
+      for (const a of p.assets) {
+        a.purpose = defaultPurpose(a.accountType)
+        if (a.type === 'Wertpapierdepot' || a.type === 'Aktien') a.symbol = 'Depot'
+        if (a.type === 'Fahrzeug') a.symbol = 'Auto'
+        if (a.accountType === 'Bargeld') a.symbol = 'Bargeld'
+        if (a.purpose === 'Freie Ersparnisse') a.symbol = 'Sparen'
+      }
+    }
     for (const loan of p.loans) schedule(loan)
-    const ids = [...p.loans, ...p.assets, ...p.jobs, ...p.pots, ...p.payments, ...p.retirement].map(
-      (x) => x.id,
-    )
+    const ids = [
+      ...p.loans,
+      ...p.assets,
+      ...p.jobs,
+      ...p.pots,
+      ...p.payments,
+      ...p.retirement,
+      ...p.goals,
+    ].map((x) => x.id)
     if (new Set(ids).size !== ids.length) throw Error('Doppelte Einträge')
     checkLinks(p)
   }
-  for (const list of [data.scenarios, data.cars]) {
+  for (const list of [data.scenarios, data.cars, data.purchases]) {
     if (new Set(list.map((x) => x.id)).size !== list.length) throw Error('Doppelte Einträge')
   }
   if (
-    data.cars.some(
+    [...data.cars, ...data.purchases].some(
       (c) => c.account && !data.plan.assets.some((a) => a.id === c.account && a.type === 'Guthaben'),
     )
   )
@@ -39,6 +55,10 @@ export function checkLinks(p: Plan) {
   for (const entry of p.payments) {
     const { type, allocation, destination, account } = entry
     const transfer = type === 'Umbuchung'
+    if (entry.pot && !p.pots.some((x) => x.id === entry.pot)) throw Error('Der Spartopf ist noch verknüpft.')
+    if (entry.original && entry.original === entry.id) throw Error('Ungültiger Einzeltermin')
+    if ((type === 'Rücklage' || type === 'Entnahme') && destination && !accounts.has(destination))
+      throw Error('Das Zielkonto fehlt.')
     if (entry.account && p.assets.find((a) => a.id === entry.account)!.date > entry.date)
       throw Error('Die Buchung liegt vor dem Kontostichtag.')
     if (transfer && !account && !destination) continue
@@ -72,7 +92,7 @@ export async function read() {
       if (!request.result) return
       try {
         data = validate(request.result)
-        if (request.result.version === 1) tx.objectStore('local').put(data, 'data')
+        if (request.result.version !== data.version) tx.objectStore('local').put(data, 'data')
       } catch {
         tx.abort()
       }

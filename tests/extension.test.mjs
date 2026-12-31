@@ -231,7 +231,7 @@ test('Version 1 migration preserves posted balances and copied scenarios', async
         delete x[field]
   }
   const migrated = await restore(JSON.stringify(data), '')
-  assert.equal(migrated.version, 2)
+  assert.equal(migrated.version, 3)
   assert.equal(ledger(migrated.plan).snapshot(now).cash, 300)
   assert.equal(ledger(migrated.scenarios[0]).snapshot(now).cash, 300)
   assert.equal(forecast(migrated.plan, 2)[1].cash, 100)

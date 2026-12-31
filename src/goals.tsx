@@ -1,0 +1,162 @@
+import { useMemo } from 'react'
+import { newGoal, newPurchase, id, type Purchase, today } from './model.ts'
+import { forecast } from './finance.ts'
+import { goalProgress, purchaseCheck } from './targets.ts'
+import { Section, Add, Row, Money, Metrics, dateLabel, useApp, Empty } from './ui.tsx'
+
+export function Milestones({ compact = false }: { compact?: boolean }) {
+  const { data, edit } = useApp()
+  const plan = data.plan
+  const rows = useMemo(() => (plan.goals.length ? forecast(plan, 120) : []), [plan])
+  return (
+    <Section title="Meilensteine" tools={<Add kind="goals" item={newGoal()} />}>
+      {plan.goals.slice(0, compact ? 3 : undefined).map((g) => {
+        const result = goalProgress(plan, g, rows)
+        return (
+          <button className="goal" key={g.id} onClick={() => edit({ kind: 'goals', item: g })}>
+            <span className="grow">
+              <b>{g.name}</b>
+              <small>
+                {g.type} ·{' '}
+                {g.type === 'Studienende' ? (
+                  result.current + ' offene Verpflichtungen'
+                ) : (
+                  <Money value={result.current} />
+                )}{' '}
+                {!result.reverse && (
+                  <>
+                    {' '}
+                    / <Money value={g.target} />
+                  </>
+                )}
+              </small>
+              <progress value={result.percent} max={100} aria-label={g.name} />
+            </span>
+            <b>{result.percent} %</b>
+            <small className="wide">
+              {result.reached === today()
+                ? 'Erreicht'
+                : result.reached
+                  ? 'Geschätzt ' + dateLabel(result.reached)
+                  : 'Innerhalb von 10 Jahren nicht erreichbar'}
+              {g.deadline && ' · Ziel ' + dateLabel(g.deadline)}
+            </small>
+            {!compact && !result.reverse && (
+              <small className="wide">
+                Fehlend <Money value={result.missing} /> · Zusätzlich pro Monat{' '}
+                {result.months > 0 && result.months < 120 ? <Money value={result.rate} /> : '–'}{' '}
+                {!g.deadline && 'für 12 Monate'}
+              </small>
+            )}
+          </button>
+        )
+      })}
+      {!plan.goals.length && (
+        <Empty text="Lege ein Ziel für Ersparnisse, Vermögen oder Schuldenfreiheit an." />
+      )}
+      {!compact && (
+        <p>
+          Die Schätzung berücksichtigt geplante Sonderzahlungen. Der zusätzliche Monatsbetrag verteilt die
+          verbleibende Lücke bis zum Zieltermin. Ohne Termin gilt ein Jahr.
+        </p>
+      )}
+    </Section>
+  )
+}
+function PurchaseDetails({ item: p }: { item: Purchase }) {
+  const { data, update, selectScenario, go } = useApp()
+  const result = useMemo(() => {
+    try {
+      return purchaseCheck(data.plan, p)
+    } catch {
+      return null
+    }
+  }, [data.plan, p])
+  if (!result)
+    return (
+      <p role="alert">Die eingegebene Rate deckt die Kreditkosten nicht. Bitte passe die Finanzierung an.</p>
+    )
+  const { after, next, base, last, rate, possible, first, scenario, goalImpact } = result
+  return (
+    <>
+      <p className="notice">
+        {possible ? 'Bedingungen erfüllt' : 'Bedingungen nicht erfüllt'} · Frühester Termin laut Schätzung{' '}
+        {first ? dateLabel(first) : 'innerhalb von 10 Jahren nicht erreicht'}
+      </p>
+      <p>
+        Eigenkapital {p.capital <= base.available ? 'verfügbar' : 'fehlt'} · Mindestnotgroschen{' '}
+        {base.emergency >= p.reserve ? 'erreicht' : 'unterschritten'} · Freies Budget im Folgemonat{' '}
+        {next.free >= p.free ? 'ausreichend' : 'zu niedrig'}
+      </p>
+      <Metrics
+        items={[
+          ['Ersparnisse nach Kauf', after.savings],
+          ['Notgroschen', after.emergency],
+          ['Monatliche Belastung', rate + p.running],
+          ['Frei im Folgemonat', next.free],
+          ['Nettovermögen nach Kauf', after.net],
+          ['Änderung zum Basisplan', after.net - base.net],
+          ['Guthaben nach 12 Monaten', last.cash],
+        ]}
+      />
+      {data.plan.assets
+        .filter((a) => a.type === 'Guthaben')
+        .map((a) => (
+          <Row key={a.id} title={a.name} detail="Nach Kauf" amount={after.balances.get(a.id) ?? 0} />
+        ))}
+      {goalImpact.map(({ g, before, after }) => (
+        <p key={g.id}>
+          {g.name} · {before ? dateLabel(before) : 'Offen'} → {after ? dateLabel(after) : 'Offen'}
+        </p>
+      ))}
+      <button
+        onClick={() => {
+          update({ ...data, scenarios: [...data.scenarios, scenario] })
+          selectScenario(scenario.id)
+          go('Szenarien')
+        }}
+      >
+        Als Szenario planen
+      </button>
+    </>
+  )
+}
+export function Purchases() {
+  const { data, edit, go } = useApp()
+  return (
+    <>
+      <div className="tools">
+        <Add kind="purchases" item={newPurchase()} />
+        <button onClick={() => go('Autokauf')}>Zum Autokauf</button>
+      </div>
+      <p>
+        Schätzung für die nächsten zehn Jahre. Geprüft werden verfügbares Guthaben, Eigenkapital, Notgroschen
+        und der freie Betrag nach der ersten Kreditrate. Verkaufserlös und Inzahlungnahme reduzieren die
+        Finanzierung. Der Kauf gilt als Ausgabe.
+      </p>
+      {data.purchases.map((p) => (
+        <Section
+          key={p.id}
+          title={p.name}
+          tools={<button onClick={() => edit({ kind: 'purchases', item: p })}>Bearbeiten</button>}
+        >
+          <Row title={p.category} detail={dateLabel(p.date)} amount={p.price} />
+          <details>
+            <summary>Auswirkungen und Bedingungen</summary>
+            <PurchaseDetails item={p} />
+          </details>
+          <button
+            onClick={() =>
+              edit({ kind: 'purchases', item: { ...p, id: id(), name: (p.name + ' (Kopie)').slice(0, 100) } })
+            }
+          >
+            Variante anlegen
+          </button>
+        </Section>
+      ))}
+      {!data.purchases.length && (
+        <Empty text="Plane eine größere Ausgabe und vergleiche Kaufzeitpunkte und Finanzierung im Szenarienbereich." />
+      )}
+    </>
+  )
+}

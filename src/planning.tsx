@@ -33,6 +33,8 @@ import {
 } from './ui.tsx'
 
 const fields = {
+  savings: 'Ersparnisse',
+  saving: 'Sparrate',
   available: 'Verfügbares Guthaben',
   pensionCapital: 'Vorsorgevermögen',
   pension: 'Monatsrente netto',
@@ -93,8 +95,9 @@ export function Forecast() {
       />
       <Section title="Vermögensentwicklung">
         <Chart
+          estimated={rows.map(() => true)}
           dates={rows.map((r) => r.date)}
-          series={(['net', 'cash', 'debt', 'reserve', 'pensionCapital'] as const).map((k) => ({
+          series={(['net', 'cash', 'debt', 'savings', 'pensionCapital'] as const).map((k) => ({
             name: fields[k],
             values: rows.map((r) => r[k]),
           }))}
@@ -256,6 +259,7 @@ export function Scenarios() {
           ))}
         </div>
         <Chart
+          estimated={result[0].map(() => true)}
           dates={result[0].map((r) => r.date)}
           series={visible.map((p, i) => ({ name: p.name, values: result[i].map((r) => r[k]) }))}
         />
@@ -321,6 +325,27 @@ export function Scenarios() {
                 ))}
               </select>
             </label>
+            <button
+              onClick={() => {
+                if (
+                  [...data.cars, ...data.purchases].some(
+                    (c) =>
+                      c.account && !current.assets.some((a) => a.id === c.account && a.type === 'Guthaben'),
+                  )
+                ) {
+                  alert(
+                    'Ein Fahrzeug oder eine Anschaffung ist noch mit einem Konto verknüpft, das in diesem Szenario fehlt.',
+                  )
+                  return
+                }
+                if (confirm('Den aktuellen Finanzplan durch dieses Szenario ersetzen?')) {
+                  const { name, id, ...plan } = structuredClone(current)
+                  update({ ...data, plan })
+                }
+              }}
+            >
+              Szenario übernehmen
+            </button>
             <button onClick={() => open({ name: current.name, plan: current, id: current.id })}>
               Umbenennen
             </button>

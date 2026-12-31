@@ -1,0 +1,112 @@
+import { useState } from 'react'
+import { today, month, shift, sum } from './model.ts'
+import { monthRows } from './finance.ts'
+import { Money, Metrics, Section, Chart, PeriodSwitch, periodLabel, useApp, Row } from './ui.tsx'
+
+const fields = [
+  'Einnahmen und Ausgaben',
+  'Kontostände',
+  'Ersparnisse',
+  'Sparraten',
+  'Vermögensentwicklung',
+  'Restschulden',
+  'Sparziele',
+  'Diagramme',
+]
+export function Reports() {
+  const { data } = useApp()
+  const [period, set] = useState(month(today()))
+  const [chosen, select] = useState(fields)
+  const months =
+    period.length === 4 ? Array.from({ length: 12 }, (_, i) => month(shift(period + '-01-01', i))) : [period]
+  const rows = monthRows(data.plan, months)
+  const last = rows.at(-1)!
+  const has = (field: string) => chosen.includes(field)
+  const metrics: [string, number][] = []
+  if (has(fields[0]))
+    metrics.push(
+      ['Einnahmen', sum(rows, (r) => r.income)],
+      ['Ausgaben', -sum(rows, (r) => r.fixed + r.variable)],
+    )
+  if (has(fields[3]))
+    metrics.push(
+      ['Sparraten', sum(rows, (r) => r.saving)],
+      ['Tatsächlich gespart', sum(rows, (r) => r.paid.saving)],
+    )
+  if (last.known) {
+    if (has(fields[2])) metrics.push(['Ersparnisse', last.savings])
+    if (has(fields[4])) metrics.push(['Nettovermögen', last.net])
+    if (has(fields[5])) metrics.push(['Restschulden', last.debt])
+  }
+  const series = [
+    ['Nettovermögen', 'net', 4],
+    ['Ersparnisse', 'savings', 2],
+    ['Schulden', 'debt', 5],
+    ['Sparraten', 'saving', 3],
+    ['Guthaben', 'cash', 1],
+    ['Einnahmen', 'income', 0],
+  ] as const
+  return (
+    <>
+      <div className="tools noPrint">
+        <PeriodSwitch period={period} set={set} />
+        <button className="primary" disabled={!chosen.length} onClick={() => window.print()}>
+          Drucken / PDF speichern
+        </button>
+      </div>
+      <div className="tools noPrint">
+        {fields.map((f) => (
+          <label key={f} className="check">
+            <input
+              type="checkbox"
+              checked={has(f)}
+              onChange={() => select(has(f) ? chosen.filter((x) => x !== f) : [...chosen, f])}
+            />
+            {f}
+          </label>
+        ))}
+      </div>
+      <article className="report">
+        <h2>MyFinance · {periodLabel(period)}</h2>
+        <p>
+          Monatsbudget und Endstände.{' '}
+          {rows.some((r) => r.estimated) ? 'Laufender Monat und Zukunft sind Schätzungen.' : ''}{' '}
+          {!last.known && 'Historische Kontostände fehlen.'}
+        </p>
+        {metrics.length > 0 && <Metrics items={metrics} />}
+        {has(fields[1]) && last.known && (
+          <Section title="Kontostände">
+            {data.plan.assets
+              .filter((a) => a.type === 'Guthaben' && last.balances.has(a.id))
+              .map((a) => (
+                <Row key={a.id} title={a.name} amount={last.balances.get(a.id)} detail={a.accountType} />
+              ))}
+          </Section>
+        )}
+        {has(fields[6]) && (
+          <Section title="Sparziele">
+            {data.plan.pots.map((p) => (
+              <Row key={p.id} title={p.name} detail={p.deadline} amount={last.pots.get(p.id)}>
+                <small>
+                  Ziel <Money value={p.target} />
+                </small>
+              </Row>
+            ))}
+          </Section>
+        )}
+        {has(fields[7]) && (
+          <Section title="Entwicklung">
+            <Chart
+              dates={rows.map((r) => r.date)}
+              known={rows.map((r) => r.known)}
+              estimated={rows.map((r) => r.estimated)}
+              series={series
+                .filter(([, , i]) => has(fields[i]))
+                .map(([name, key]) => ({ name, values: rows.map((r) => r[key]) }))}
+            />
+          </Section>
+        )}
+      </article>
+    </>
+  )
+}

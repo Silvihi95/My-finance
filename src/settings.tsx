@@ -14,6 +14,7 @@ export function Settings() {
     wait(true)
     try {
       download('MyFinance-' + today() + '.backup.json', await backup(data, password), 'application/json')
+      update({ ...data, lastBackup: today() })
       message('Sicherung erstellt.')
     } catch {
       message('Sicherung fehlgeschlagen.')
@@ -62,13 +63,20 @@ export function Settings() {
         <label>
           Mindestreserve (€)
           <input
-            type="number"
+            type={data.private ? 'password' : 'number'}
+            inputMode="decimal"
             step=".01"
             min={0}
             max={1e10}
             value={data.reserve}
             onChange={(e) => {
-              if (e.target.validity.valid) update({ ...data, reserve: +e.target.value })
+              if (
+                e.target.validity.valid &&
+                Number.isFinite(+e.target.value) &&
+                +e.target.value >= 0 &&
+                +e.target.value <= 1e10
+              )
+                update({ ...data, reserve: +e.target.value })
             }}
           />
         </label>
@@ -103,6 +111,17 @@ export function Settings() {
         ))}
       </Section>
       <Section title="Datensicherung">
+        <label>
+          Erinnerung in der App
+          <select value={data.reminder} onChange={(e) => update({ ...data, reminder: +e.target.value })}>
+            <option value="0">Aus</option>
+            {[7, 14, 30, 90].map((days) => (
+              <option key={days} value={days}>
+                Alle {days} Tage
+              </option>
+            ))}
+          </select>
+        </label>
         <p>
           Die Daten liegen lokal in diesem Browser. Sichere sie vor einem Gerätewechsel. Mit Passwort wird die
           JSON-Datei verschlüsselt. Bewahre das Passwort separat auf.
@@ -134,6 +153,7 @@ export function Settings() {
         <p role="status">{msg}</p>
       </Section>
       <Section title="Lokale Daten">
+        <small>MyFinance 3.0 · Datenformat {data.version}</small>
         <p>
           Beispieldaten öffnen eine separate, temporäre Ansicht. Beim Verlassen verfallen die Änderungen an
           den Beispielen.

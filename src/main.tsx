@@ -22,6 +22,10 @@ import {
   Menu,
   CalendarRange,
   ShieldPlus,
+  FileText,
+  Target,
+  ShoppingBag,
+  Printer,
 } from 'lucide-react'
 import { type Data, empty, today, newPayment } from './model.ts'
 import { context, type Editor, dateLabel } from './ui.tsx'
@@ -31,6 +35,10 @@ import { Loans, Cars } from './calculators.tsx'
 import { Forecast, Scenarios } from './planning.tsx'
 import { Year } from './year.tsx'
 import { Pension } from './pension.tsx'
+import { Contracts } from './contracts.tsx'
+import { Milestones, Purchases } from './goals.tsx'
+import { Reports } from './reports.tsx'
+import { Modal } from './ui.tsx'
 import { Settings } from './settings.tsx'
 import { EditorDialog } from './editor.tsx'
 import { demo } from './demo.ts'
@@ -52,6 +60,10 @@ const pages = {
   Szenarien: [GitCompareArrows, Scenarios],
   Nebengewerbe: [BriefcaseBusiness, Business],
   Einstellungen: [Settings2, Settings],
+  Verträge: [FileText, Contracts],
+  Meilensteine: [Target, Milestones],
+  Anschaffungen: [ShoppingBag, Purchases],
+  Berichte: [Printer, Reports],
 } as const
 type Page = keyof typeof pages
 const groups: [string, Page[]][] = [
@@ -64,6 +76,8 @@ function App({ initial }: { initial: Data }) {
   const [real, keep] = useState(initial)
   const [page, navigate] = useState<Page>('Übersicht')
   const [editor, edit] = useState<Editor>()
+  const [quick, showQuick] = useState(false)
+  const [expanded, expand] = useState(false)
   const [active, selectScenario] = useState('')
   const [menu, showMenu] = useState(false)
   const drawer = useRef<HTMLElement>(null)
@@ -159,6 +173,10 @@ function App({ initial }: { initial: Data }) {
               {items.map(nav)}
             </div>
           ))}
+          <button aria-expanded={expanded} onClick={() => expand(!expanded)}>
+            Weitere Funktionen
+          </button>
+          {expanded && (['Verträge', 'Meilensteine', 'Anschaffungen', 'Berichte'] as Page[]).map(nav)}
         </nav>
         <div className="local">
           <ShieldCheck />
@@ -192,16 +210,19 @@ function App({ initial }: { initial: Data }) {
           >
             {data.dark ? <Sun /> : <Moon />}
           </button>
-          <button
-            className="primary quick"
-            aria-label="Neue Buchung"
-            onClick={() => edit({ kind: 'payments', item: newPayment() })}
-          >
+          <button className="primary quick" aria-label="Neue Buchung" onClick={() => showQuick(true)}>
             <Plus />
             <span>Neue Buchung</span>
           </button>
         </header>
         {error && <p role="alert">{error}</p>}
+        {!data.demo &&
+          data.reminder > 0 &&
+          (!data.lastBackup || Date.parse(day) - Date.parse(data.lastBackup) >= data.reminder * 86400000) && (
+            <div className="notice tools">
+              Zeit für eine Datensicherung<button onClick={() => go('Einstellungen')}>Zur Sicherung</button>
+            </div>
+          )}
         {waiting && (
           <button
             onClick={() => {
@@ -227,6 +248,23 @@ function App({ initial }: { initial: Data }) {
         </button>
       </nav>
       {editor && <EditorDialog editor={editor} close={() => edit(undefined)} />}
+      {quick && (
+        <Modal title="Neue Buchung" close={() => showQuick(false)}>
+          <div className="quickGrid">
+            {(['Ausgabe', 'Einnahme', 'Rücklage', 'Umbuchung'] as const).map((type) => (
+              <button
+                key={type}
+                onClick={() => {
+                  showQuick(false)
+                  edit({ kind: 'payments', item: { ...newPayment(), type, fixed: type === 'Ausgabe' } })
+                }}
+              >
+                {type === 'Rücklage' ? 'Sparrate' : type}
+              </button>
+            ))}
+          </div>
+        </Modal>
+      )}
     </context.Provider>
   )
 }

@@ -7,6 +7,7 @@ import { Section, Metrics, Chart, Row, Add, more, dateLabel, useApp } from './ui
 export function Profile({ plan, save }: { plan: Plan; save: (profile: Plan['profile']) => void }) {
   const [draft, set] = useState(plan.profile)
   const [error, warn] = useState('')
+  const { data } = useApp()
   function number(key: 'age' | 'horizon' | 'inflation', label: string) {
     return (
       <label>
@@ -50,6 +51,17 @@ export function Profile({ plan, save }: { plan: Plan; save: (profile: Plan['prof
       {number('age', 'Rentenalter')}
       {number('horizon', 'Planung bis Alter')}
       {number('inflation', 'Inflation pro Jahr (%)')}
+      <label>
+        Monatsbedarf heute (€)
+        <input
+          type={data.private ? 'password' : 'number'}
+          inputMode="decimal"
+          min="0"
+          step=".01"
+          value={draft.need}
+          onChange={(e) => set({ ...draft, need: +e.target.value })}
+        />
+      </label>
       <button>Übernehmen</button>
       {error && <p role="alert">{error}</p>}
     </form>
@@ -63,6 +75,7 @@ export function Pension() {
   const rows = forecast(plan, monthsToAge(plan, plan.profile.horizon))
   const retirement = rows[monthsToAge(plan) - 1]
   const last = rows.at(-1)!
+  const need = plan.profile.need * (1 + plan.profile.inflation / 100) ** ((monthsToAge(plan) - 1) / 12)
   return (
     <>
       <Section title="Rentenplanung">
@@ -98,6 +111,17 @@ export function Pension() {
         </p>
       </Section>
       <Section title="Geschätzte Entwicklung">
+        <Metrics
+          items={[
+            ['Monatsbedarf bei Rentenbeginn', need],
+            ['Monatliche Einnahmen', retirement.income - retirement.bonus],
+            ['Versorgungslücke', Math.max(0, need - retirement.income + retirement.bonus)],
+          ]}
+        />
+        <p>
+          Der Bedarf berücksichtigt die Inflation. Die Einnahmen enthalten die Nettorente und laufende
+          Einkünfte ohne Sonderzahlungen. Prüfe, wann ein Gehalt endet.
+        </p>
         <p>
           Rentenbeginn {dateLabel(retirementDate(plan), { month: 'long', year: 'numeric' })} · Planung bis{' '}
           {dateLabel(last.date)}
@@ -111,6 +135,7 @@ export function Pension() {
           ]}
         />
         <Chart
+          estimated={rows.map(() => true)}
           dates={rows.map((r) => r.date)}
           series={[
             { name: 'Verfügbares Guthaben', values: rows.map((r) => r.available) },

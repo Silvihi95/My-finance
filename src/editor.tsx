@@ -5,6 +5,12 @@ import {
   retirement,
   retirementTypes,
   accountTypes,
+  purposes,
+  symbols,
+  defaultPurpose,
+  goal,
+  milestones,
+  purchase,
   loan,
   car,
   job,
@@ -24,15 +30,26 @@ import {
 } from './model.ts'
 import { schedule, carCosts } from './loans.ts'
 import { share, isBooked, paymentAmount } from './finance.ts'
+import { potRate } from './savings.ts'
 import { checkLinks } from './storage.ts'
 import { Modal, Money, labels, useApp, type Editor, type Entry } from './ui.tsx'
 
-const schemas = { assets: asset, loans: loan, cars: car, jobs: job, payments: payment, pots: pot, retirement }
+const schemas = {
+  assets: asset,
+  loans: loan,
+  cars: car,
+  jobs: job,
+  payments: payment,
+  pots: pot,
+  retirement,
+  goals: goal,
+  purchases: purchase,
+}
 export function EditorDialog({ editor, close }: { editor: Editor; close: () => void }) {
   const { data, update } = useApp()
   const { kind, item, scenario, occurrence } = editor
   const plan = scenario ? data.scenarios.find((s) => s.id === scenario)! : data.plan
-  const list = kind === 'cars' ? data.cars : plan[kind]
+  const list = kind === 'cars' || kind === 'purchases' ? data[kind] : plan[kind]
   const exists = list.some((x) => x.id === item.id)
   const [single, onlyThis] = useState(Boolean(occurrence))
   const [monthlyDate, useMonth] = useState(false)
@@ -41,6 +58,9 @@ export function EditorDialog({ editor, close }: { editor: Editor; close: () => v
     const amount = paymentAmount({ ...original, split: 'Allein' }, date.slice(0, 7))
     return {
       ...original,
+      contract: undefined,
+      original: original.id,
+      planned: paymentAmount(original, date.slice(0, 7)),
       date,
       amount,
       interval: 'Einmalig',
@@ -69,9 +89,16 @@ export function EditorDialog({ editor, close }: { editor: Editor; close: () => v
   function commit(remove = false) {
     const next = structuredClone(data)
     const copy = scenario ? next.scenarios.find((s) => s.id === scenario)! : next.plan
-    const rows = kind === 'cars' ? next.cars : copy[kind]
+    const rows = kind === 'cars' || kind === 'purchases' ? next[kind] : copy[kind]
     const index = rows.findIndex((x) => x.id === item.id)
-    if (single) copy.payments[index].skipped.push(occurrence!)
+    if (single && !copy.payments[index].skipped.includes(occurrence!))
+      copy.payments[index].skipped.push(occurrence!)
+    if (kind === 'payments' && !single && exists && copy.payments[index].type === 'Abgleich' && !remove) {
+      copy.payments[index].name = p.name
+      update(next)
+      close()
+      return
+    }
     if (remove) {
       if (!single) rows.splice(index, 1)
     } else {
@@ -95,12 +122,22 @@ export function EditorDialog({ editor, close }: { editor: Editor; close: () => v
       if (single) copy.payments.push({ ...(result.data as Payment), id: id() })
       else if (index < 0) rows.push(result.data as never)
       else rows[index] = result.data as never
+      if (
+        kind === 'payments' &&
+        exists &&
+        !single &&
+        p.booked &&
+        !p.original &&
+        p.planned === undefined &&
+        p.amount !== (item as Payment).amount
+      )
+        copy.payments[index].planned = share(item as Payment)
     }
     try {
       checkLinks(copy)
       if (
         !scenario &&
-        next.cars.some(
+        [...next.cars, ...next.purchases].some(
           (c) => c.account && !copy.assets.some((a) => a.id === c.account && a.type === 'Guthaben'),
         )
       )
@@ -123,6 +160,12 @@ export function EditorDialog({ editor, close }: { editor: Editor; close: () => v
       if (kind === 'payments') {
         const p = next as Payment
         if (key === 'type' || key === 'allocation') p.destination = ''
+        if (key === 'type') {
+          p.pot = ''
+          p.contract = undefined
+          p.planned = undefined
+          if (p.type === 'Ausgabe') p.fixed = true
+        }
         if (p.type !== 'Einnahme') p.allocation = 'Keine'
         if (p.status !== 'Bestätigt' || p.date > today() || p.interval !== 'Einmalig') p.booked = false
         if (key === 'booked' && !v) p.bookedUntil = ''
@@ -132,6 +175,7 @@ export function EditorDialog({ editor, close }: { editor: Editor; close: () => v
           p.fixed = false
         }
         if (p.interval === 'Einmalig') {
+          p.contract = undefined
           p.end = ''
           p.changes = []
         }
@@ -146,6 +190,7 @@ export function EditorDialog({ editor, close }: { editor: Editor; close: () => v
       }
       if (kind === 'assets' && (next as Asset).type === 'Guthaben') {
         const a = next as Asset
+        if (key === 'accountType') a.purpose = defaultPurpose(a.accountType)
         a.end = ''
         a.sale = 0
         if (key === 'type') a.growth = 0
@@ -164,7 +209,8 @@ export function EditorDialog({ editor, close }: { editor: Editor; close: () => v
         <label>
           {label}
           <input
-            type="text"
+            type={data.private ? 'password' : 'text'}
+            autoComplete="off"
             inputMode="decimal"
             required
             pattern={options === 'rate' ? '-?[0-9]+([.,][0-9]+)?' : '[0-9]+([.,][0-9]{1,2})?'}
@@ -223,7 +269,7 @@ export function EditorDialog({ editor, close }: { editor: Editor; close: () => v
     s = draft as Pot
   const accounts = plan.assets.filter((a) => a.type === 'Guthaben')
   function link(
-    key: 'account' | 'destination',
+    key: 'account' | 'destination' | 'pot',
     label: string,
     options: { id: string; name: string }[],
     required = false,
@@ -293,83 +339,181 @@ export function EditorDialog({ editor, close }: { editor: Editor; close: () => v
           )}
           {kind === 'payments' && (
             <>
-              {field('type', 'Art', ['Ausgabe', 'Einnahme', 'Rücklage', 'Umbuchung'])}
-              {field('category', 'Kategorie', [...new Set([...categories, ...data.categories, p.category])])}
-              {field('amount', 'Betrag (€)')}
-              <label className="check">
-                <input
-                  type="checkbox"
-                  checked={monthlyDate}
-                  onChange={(e) => {
-                    useMonth(e.target.checked)
-                    if (e.target.checked) set({ ...p, date: p.date.slice(0, 7) + '-01' })
-                  }}
-                />
-                Monat statt Tag wählen
-              </label>
-              {monthlyDate ? (
-                <label>
-                  Erster Monat
-                  <input
-                    type="month"
-                    value={p.date.slice(0, 7)}
-                    required
-                    onChange={(e) => set({ ...p, date: e.target.value + '-01', booked: false })}
-                  />
-                </label>
+              {p.type === 'Abgleich' ? (
+                <p className="wide">
+                  Korrektur am {p.date} · <Money value={p.correction!.before} /> →{' '}
+                  <Money value={p.correction!.after} />
+                </p>
               ) : (
-                field('date', 'Erste Fälligkeit', 'date')
-              )}
-              {!single && field('interval', 'Wiederholung', intervals)}
-              {p.interval !== 'Einmalig' && field('end', 'Ende (optional)', 'optional')}
-              {p.skipped.length > 0 && <p>Ausgenommene Termine · {p.skipped.join(', ')}</p>}
-              {field('status', 'Status', ['Bestätigt', 'Erwartet', 'Geschätzt', 'Hypothetisch'])}
-              {link(
-                'account',
-                p.type === 'Umbuchung' ? 'Von Konto' : 'Konto',
-                accounts,
-                p.type === 'Umbuchung',
-              )}
-              {p.type === 'Umbuchung' &&
-                link(
-                  'destination',
-                  'Auf Konto',
-                  accounts.filter((x) => x.id !== p.account),
-                  true,
-                )}
-              {p.type === 'Einnahme' && (
                 <>
-                  {field('allocation', 'Anteil zuweisen', ['Keine', 'Konto', 'Spartopf', 'Sondertilgung'])}
-                  {p.allocation !== 'Keine' && (
+                  {field('type', 'Art', ['Ausgabe', 'Einnahme', 'Rücklage', 'Umbuchung', 'Entnahme'])}
+                  {field('category', 'Kategorie', [
+                    ...new Set([...categories, ...data.categories, p.category]),
+                  ])}
+                  {field('amount', 'Betrag (€)')}
+                  <label className="check">
+                    <input
+                      type="checkbox"
+                      checked={monthlyDate}
+                      onChange={(e) => {
+                        useMonth(e.target.checked)
+                        if (e.target.checked) set({ ...p, date: p.date.slice(0, 7) + '-01' })
+                      }}
+                    />
+                    Monat statt Tag wählen
+                  </label>
+                  {monthlyDate ? (
+                    <label>
+                      Erster Monat
+                      <input
+                        type="month"
+                        value={p.date.slice(0, 7)}
+                        required
+                        onChange={(e) => set({ ...p, date: e.target.value + '-01', booked: false })}
+                      />
+                    </label>
+                  ) : (
+                    field('date', 'Erste Fälligkeit', 'date')
+                  )}
+                  {!single && field('interval', 'Wiederholung', intervals)}
+                  {p.interval !== 'Einmalig' && field('end', 'Ende (optional)', 'optional')}
+                  {p.skipped.length > 0 && <p>Ausgenommene Termine · {p.skipped.join(', ')}</p>}
+                  {field('status', 'Status', ['Bestätigt', 'Erwartet', 'Geschätzt', 'Hypothetisch'])}
+                  {link(
+                    'account',
+                    ['Umbuchung', 'Rücklage', 'Entnahme'].includes(p.type) ? 'Von Konto' : 'Konto',
+                    accounts,
+                    p.type === 'Umbuchung',
+                  )}
+                  {['Rücklage', 'Entnahme', 'Ausgabe'].includes(p.type) && link('pot', 'Spartopf', plan.pots)}
+                  {['Rücklage', 'Entnahme'].includes(p.type) && link('destination', 'Zielkonto', accounts)}
+                  {p.type === 'Umbuchung' &&
+                    link(
+                      'destination',
+                      'Auf Konto',
+                      accounts.filter((x) => x.id !== p.account),
+                      true,
+                    )}
+                  {p.type === 'Einnahme' && (
                     <>
-                      {link(
-                        'destination',
-                        'Ziel',
-                        p.allocation === 'Spartopf'
-                          ? plan.pots
-                          : p.allocation === 'Sondertilgung'
-                            ? plan.loans
-                            : accounts.filter((x) => x.id !== p.account),
-                        true,
+                      {field('allocation', 'Anteil zuweisen', [
+                        'Keine',
+                        'Konto',
+                        'Spartopf',
+                        'Sondertilgung',
+                      ])}
+                      {p.allocation !== 'Keine' && (
+                        <>
+                          {link(
+                            'destination',
+                            'Ziel',
+                            p.allocation === 'Spartopf'
+                              ? plan.pots
+                              : p.allocation === 'Sondertilgung'
+                                ? plan.loans
+                                : accounts.filter((x) => x.id !== p.account),
+                            true,
+                          )}
+                          {field('percent', 'Anteil (%)')}
+                        </>
                       )}
-                      {field('percent', 'Anteil (%)')}
                     </>
                   )}
-                </>
-              )}
-              {p.status === 'Bestätigt' &&
-                p.date <= today() &&
-                p.interval === 'Einmalig' &&
-                field('booked', 'Als erfolgt verbuchen', 'checkbox')}
-              {p.interval !== 'Einmalig' && (
-                <p className="wide">Einzelne Fälligkeiten im Finanzkalender als erfolgt verbuchen.</p>
-              )}
-              {p.type === 'Ausgabe' && (
-                <>
-                  {field('fixed', 'Fixkosten', 'checkbox')}
-                  {field('split', 'Kostenaufteilung', ['Allein', 'Prozent', 'Festbetrag'])}
-                  {p.split !== 'Allein' &&
-                    field('share', p.split === 'Prozent' ? 'Mein Anteil (%)' : 'Mein Anteil (€)')}
+                  {p.status === 'Bestätigt' &&
+                    p.date <= today() &&
+                    p.interval === 'Einmalig' &&
+                    field('booked', 'Als erfolgt verbuchen', 'checkbox')}
+                  {p.interval !== 'Einmalig' && (
+                    <p className="wide">Einzelne Fälligkeiten im Finanzkalender als erfolgt verbuchen.</p>
+                  )}
+                  {p.type === 'Ausgabe' && (
+                    <>
+                      {p.interval !== 'Einmalig' && (
+                        <label className="check">
+                          <input
+                            type="checkbox"
+                            checked={!!p.contract}
+                            onChange={(e) =>
+                              set({
+                                ...p,
+                                contract: e.target.checked
+                                  ? { start: p.date, notice: 30, renew: false, notes: '', extension: 12 }
+                                  : undefined,
+                              })
+                            }
+                          />
+                          Als Vertrag führen
+                        </label>
+                      )}
+                      {p.contract && (
+                        <div className="wide fields extra">
+                          <label>
+                            Vertragsbeginn
+                            <input
+                              type="date"
+                              required
+                              value={p.contract.start}
+                              onChange={(e) =>
+                                set({ ...p, contract: { ...p.contract!, start: e.target.value } })
+                              }
+                            />
+                          </label>
+                          <label>
+                            Kündigungsfrist (Tage)
+                            <input
+                              type="number"
+                              min="0"
+                              max="3650"
+                              required
+                              value={p.contract.notice}
+                              onChange={(e) =>
+                                set({ ...p, contract: { ...p.contract!, notice: +e.target.value } })
+                              }
+                            />
+                          </label>
+                          <label className="check">
+                            <input
+                              type="checkbox"
+                              checked={p.contract.renew}
+                              onChange={(e) =>
+                                set({ ...p, contract: { ...p.contract!, renew: e.target.checked } })
+                              }
+                            />
+                            Automatische Verlängerung
+                          </label>
+                          {p.contract.renew && (
+                            <label>
+                              Verlängerung (Monate)
+                              <input
+                                type="number"
+                                min="1"
+                                max="120"
+                                required
+                                value={p.contract.extension}
+                                onChange={(e) =>
+                                  set({ ...p, contract: { ...p.contract!, extension: +e.target.value } })
+                                }
+                              />
+                            </label>
+                          )}
+                          <label>
+                            Notizen
+                            <textarea
+                              maxLength={2000}
+                              value={p.contract.notes}
+                              onChange={(e) =>
+                                set({ ...p, contract: { ...p.contract!, notes: e.target.value } })
+                              }
+                            />
+                          </label>
+                        </div>
+                      )}
+                      {field('fixed', 'Fixkosten', 'checkbox')}
+                      {field('split', 'Kostenaufteilung', ['Allein', 'Prozent', 'Festbetrag'])}
+                      {p.split !== 'Allein' &&
+                        field('share', p.split === 'Prozent' ? 'Mein Anteil (%)' : 'Mein Anteil (€)')}
+                    </>
+                  )}
                 </>
               )}
             </>
@@ -378,6 +522,8 @@ export function EditorDialog({ editor, close }: { editor: Editor; close: () => v
             <>
               {field('type', 'Art', ['Guthaben', 'Wertpapierdepot', 'Aktien', 'Anlage', 'Fahrzeug'])}
               {a.type === 'Guthaben' && field('accountType', 'Kontotyp', accountTypes)}
+              {a.type === 'Guthaben' && field('purpose', 'Verwendung', purposes)}
+              {field('symbol', 'Symbol', symbols)}
               {field('amount', a.type === 'Guthaben' ? 'Anfangsbestand (€)' : 'Wert (€)')}
               {field('date', 'Stichtag', 'date')}
               <label>
@@ -415,13 +561,48 @@ export function EditorDialog({ editor, close }: { editor: Editor; close: () => v
             <>
               {field('amount', 'Aktueller Betrag (€)')}
               {field('target', 'Sparziel (€)')}
-              {field('monthly', 'Monatliche Einzahlung (€)')}
+              {field('automatic', 'Rate automatisch berechnen', 'checkbox')}
+              {field('start', 'Beginn (optional)', 'optional')}
+              {s.automatic ? (
+                <p>
+                  Monatliche Rate <Money value={potRate(s, today().slice(0, 7))} />
+                </p>
+              ) : (
+                field('monthly', 'Monatliche Einzahlung (€)')
+              )}
               {field('deadline', 'Zieldatum (optional)', 'optional')}
               {field('emergency', 'Frei verfügbare Notfallreserve', 'checkbox')}
               {link('account', 'Konto', accounts)}
             </>
           )}
-          {(kind === 'pots' ||
+          {kind === 'goals' && (
+            <>
+              {field('type', 'Zielart', milestones)}
+              {!['Schuldenfrei', 'Studienende'].includes((draft as import('./model.ts').Goal).type) &&
+                field('target', 'Zielbetrag (€)')}
+              {field('deadline', 'Zieldatum (optional)', 'optional')}
+            </>
+          )}
+          {kind === 'purchases' && (
+            <>
+              {field('category', 'Kategorie', ['Auto', 'Möbel', 'Elektronik', 'Reise', 'Sonstiges'])}
+              {field('date', 'Kaufdatum', 'date')}
+              {link('account', 'Konto', accounts)}
+              {field('price', 'Kaufpreis (€)')}
+              {field('capital', 'Eigenkapital (€)')}
+              {field('sale', 'Verkaufserlös (€)')}
+              {field('trade', 'Inzahlungnahme (€)')}
+              {field('months', 'Kreditlaufzeit (Monate)', 'integer')}
+              {field('monthly', 'Monatsrate (€) · 0 = automatisch')}
+              {field('rate', 'Sollzins (%)', 'rate')}
+              {field('extra', 'Sondertilgung (€)')}
+              {field('extraAt', 'Im Ratenmonat', 'integer')}
+              {field('reserve', 'Mindestnotgroschen (€)')}
+              {field('free', 'Monatlich mindestens frei (€)')}
+              {field('running', 'Laufende Kosten pro Monat (€)')}
+            </>
+          )}
+          {((kind === 'pots' && !s.automatic) ||
             kind === 'retirement' ||
             (kind === 'payments' && p.interval !== 'Einmalig')) && (
             <>
@@ -469,7 +650,8 @@ export function EditorDialog({ editor, close }: { editor: Editor; close: () => v
                     <label>
                       {kind === 'payments' ? 'Neuer Betrag (€)' : 'Neue Rate (€)'}
                       <input
-                        type="number"
+                        type={data.private ? 'password' : 'number'}
+                        inputMode="decimal"
                         min="0"
                         step=".01"
                         required
@@ -614,7 +796,8 @@ export function EditorDialog({ editor, close }: { editor: Editor; close: () => v
                       <label>
                         Betrag (€)
                         <input
-                          type="number"
+                          type={data.private ? 'password' : 'number'}
+                          inputMode="decimal"
                           min="0.01"
                           step=".01"
                           required

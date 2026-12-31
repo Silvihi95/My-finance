@@ -1,4 +1,4 @@
-# MyFinance
+# MyFinance 3.0
 
 MyFinance ist eine deutschsprachige Finanzplanung für den Browser. Die App verbindet Haushaltsbuch, Vermögen, Kredite, Autokauf, Sparziele, Finanzkalender, Prognosen, Szenarien und Nebengewerbe. Sie arbeitet mit Euro und speichert die Daten in IndexedDB auf dem jeweiligen Gerät.
 
@@ -28,7 +28,19 @@ Die App startet leer. Unter **Übersicht → Beispieldaten ansehen** kannst du m
 4. Unter **Spartöpfe** das bereits im Guthaben enthaltene Geld aufteilen. Die monatliche Einzahlung pro Topf einmal erfassen. Zukünftige Änderungen können ab einem frei gewählten Monat gelten.
 5. Unter **Finanzkalender** Monat oder Jahr auswählen. Bei einer wiederkehrenden Buchung öffnet ein Klick den einzelnen Termin. Für die ganze Serie das Häkchen bei „Nur diesen Termin bearbeiten“ entfernen. Ein geänderter Einzeltermin ersetzt den ursprünglichen Termin durch eine eigene Buchung.
 6. Unter **Szenarien** einen Plan kopieren. Für eine Gehaltsänderung bei einer wiederkehrenden Buchung unter „Betrag ändern“ den neuen Betrag und den ersten Monat angeben. Für einen Aktienverkauf ein Verkaufsdatum und den Erlös im Vermögenswert eintragen. Im Vergleich kannst du die Kennzahl wechseln und Abweichungen zur ersten ausgewählten Variante anzeigen.
-7. Unter **Einstellungen** die Mindestreserve, Kategorien, den Diagrammstil und die Anzeige einstellen. Das Augensymbol blendet Beträge in Übersichten aus. Eingabefelder und Exporte zeigen die tatsächlichen Beträge.
+7. Unter **Einstellungen** die Mindestreserve, Kategorien, den Diagrammstil und die Anzeige einstellen. Das Augensymbol blendet Beträge in Übersichten aus. Die Anzeige blendet auch Diagrammwerte und Betragsfelder aus. Datensicherungen und CSV-Dateien enthalten die tatsächlichen Werte.
+
+## Neuerungen in Version 3.0
+
+- **Übersicht** bündelt Konten, Rücklagen, Ziele, Sonderzahlungen und interaktive Diagramme. Unter „Dashboard anpassen“ lassen sich Bereiche ausblenden und verschieben. Die Einstellung wird lokal gespeichert. Durchgezogene Linien zeigen historische Werte, gestrichelte Linien Schätzungen. Fehlende Kontostände vor dem ersten Stichtag bleiben leer. Das Diagramm reagiert auf Berührung, Maus und Pfeiltasten.
+- **Haushaltsbuch** startet im aktuellen Monat. Die Pfeile wechseln direkt den Monat. Der Monatsname öffnet die Auswahl. „Dieser Monat“ springt zurück. Das Plus-Menü bietet Einnahme, Ausgabe, Sparrate und Umbuchung. Bei einer Serie lässt sich ein einzelner Termin verbuchen oder verschieben. Eine Ausnahme ersetzt die ursprüngliche Fälligkeit.
+- **Soll und Ist** zeigt Budget, verbuchte Zahlungen und Abweichungen. Unter „Kategoriebudgets“ lassen sich monatliche Grenzen setzen. Der Monatsabschluss markiert den Monat als abgeschlossen und bleibt korrigierbar. Der folgende Monat übernimmt die Bestände rechnerisch. Überschüsse lassen sich ausdrücklich als Sparzahlung verbuchen.
+- **Vermögen** bietet Kontostandsabgleich. Der eingegebene Bankstand erzeugt eine nachvollziehbare Differenzbuchung ohne Budgetwirkung. Konten können dem Zahlungsverkehr, freien Ersparnissen, zweckgebundenen Rücklagen oder gebundenem Vermögen zugeordnet werden.
+- **Spartöpfe** können aus Zielbetrag, bisheriger Rücklage und Fälligkeit eine monatliche Rate berechnen. Der laufende Monat und der Fälligkeitsmonat zählen mit. Bei einer Sparbuchung für denselben Topf zählt deren Betrag statt der regulären Rate. Eine Auszahlung oder verknüpfte Ausgabe reduziert den Topf. Eine reine Zweckbindung verändert den Kontostand nicht. Eine Sparrate von null pausiert eine Serie ab dem gewählten Monat.
+- **Weitere Funktionen** enthält Verträge, Meilensteine, Anschaffungen und Berichte. Verträge ergänzen bestehende regelmäßige Ausgaben. Bei automatischer Verlängerung wird die Kündigungsfrist um den vereinbarten Zeitraum fortgeschrieben. Meilensteine und Anschaffungen verwenden eine Schätzung über zehn Jahre. Der Anschaffungsplaner prüft Guthaben, Eigenkapital, Notgroschen und den freien Monatsbetrag nach der ersten Kreditrate. Varianten lassen sich als getrennte Szenarien speichern und ausdrücklich übernehmen.
+- **Jahresplanung** vergleicht zwei Jahre. Auf Smartphones enthält jeder Monat aufklappbare Details. Die Vermögensveränderung vergleicht die Endstände von Januar und Dezember. **Berichte** bietet eine lokale Druckansicht mit wählbaren Abschnitten. Im Druckdialog „Als PDF speichern“ wählen.
+- **Altersvorsorge** vergleicht den inflationsbereinigten Monatsbedarf mit den geplanten laufenden Nettoeinnahmen bei Rentenbeginn. Die Differenz ergibt die geschätzte Versorgungslücke.
+- **Einstellungen** bietet eine Erinnerung an die Datensicherung beim Öffnen der App. Der letzte Export bestimmt den nächsten Hinweis.
 
 ## Berechnungen
 
@@ -74,7 +86,7 @@ Ein fester Restwert wird im Fahrzeugvergleich linear auf die Haltedauer verteilt
 
 ### Prognose und Nebengewerbe
 
-Die Prognose beginnt im laufenden Monat und reicht bis zu 1.440 Monate. Alternativ direkt bis zum Rentenbeginn oder zum eingestellten Zielalter planen. Sie ergänzt das heutige Guthaben um die noch fälligen Zahlungen. Die Werte am Monatsende berücksichtigen Verkaufserlöse, auslaufende Verpflichtungen, Kreditaufnahmen und Änderungen der Sparraten. Die Rücklagen beginnen mit dem aktuellen Stand der Spartöpfe und wachsen ab dem nächsten Monat. Die Zieltermine gehen von monatlichen Einzahlungen aus. Spartopfstände starten beim eingegebenen Betrag. Verbuchte, dem Topf zugewiesene Einnahmen erhöhen diesen Stand. Monatliche Sparraten sind Planwerte. Bei einem verknüpften Konto wird die zweckgebundene Summe vom frei verfügbaren Guthaben abgezogen.
+Die Prognose beginnt im laufenden Monat und reicht bis zu 1.440 Monate. Alternativ direkt bis zum Rentenbeginn oder zum eingestellten Zielalter planen. Sie ergänzt das heutige Guthaben um die noch fälligen Zahlungen. Die Werte am Monatsende berücksichtigen Verkaufserlöse, auslaufende Verpflichtungen, Kreditaufnahmen und Änderungen der Sparraten. Die Rücklagen beginnen mit dem aktuellen Stand der Spartöpfe und wachsen bei manuellen Topfraten ab dem nächsten Monat. Automatische Rücklagen starten im laufenden Monat. Die Zieltermine gehen von monatlichen Einzahlungen aus. Spartopfstände starten beim eingegebenen Betrag. Verbuchte, dem Topf zugewiesene Einnahmen erhöhen diesen Stand. Monatliche Sparraten sind Planwerte. Bei einem verknüpften Konto wird die zweckgebundene Summe vom frei verfügbaren Guthaben abgezogen.
 
 Die Wertentwicklung von Anlagen wird mit dem eingegebenen Jahresfaktor auf Monatsbasis fortgeschrieben. Alle zukünftigen Werte sind Annahmen. Szenarien besitzen unabhängige Kopien ihrer Ausgangsdaten. Spätere Änderungen am aktuellen Plan werden nicht automatisch übernommen.
 
@@ -82,7 +94,7 @@ Die Gewinnübersicht verwendet bezahlte Vorgänge im gewählten Zeitraum. Die St
 
 ## Migration, Datenschutz und Sicherungen
 
-Version 2 übernimmt lokale Daten und Sicherungen der Version 1 einschließlich Szenarien. Bereits fällige bestätigte Buchungen, Verkäufe und Kreditraten werden bis zum Migrationstag als verbucht übernommen. Spätere Fälligkeiten bleiben geplant. Frühere Buchungen ohne Konto bleiben bei mehreren Konten in „Ohne Zuordnung“. Die Migration wird vor dem Speichern geprüft und in einer IndexedDB-Transaktion durchgeführt. Scheitert die Prüfung, bleibt der ursprüngliche Datensatz erhalten.
+Version 3 übernimmt Daten und Sicherungen der Versionen 1 und 2 einschließlich Szenarien, Konten und Einstellungen. Version 2 behält ihren Buchungsstatus. Für Version 1 gilt die bisherige Fälligkeitsregel. Bereits fällige bestätigte Buchungen, Verkäufe und Kreditraten werden bis zum Migrationstag als verbucht übernommen. Spätere Fälligkeiten bleiben geplant. Frühere Buchungen ohne Konto bleiben bei mehreren Konten in „Ohne Zuordnung“. Die Migration wird vor dem Speichern geprüft und in einer IndexedDB-Transaktion durchgeführt. Scheitert die Prüfung, bleibt der ursprüngliche Datensatz erhalten.
 
 
 Die App verwendet lokale Schriftarten, Symbole und Bilder. Sie benötigt weder Backend noch Bankverbindung oder Tracking. Daten gelten pro Browserprofil und Website-Adresse. Beim Wechsel von localhost zu GitHub Pages die Daten exportieren und am neuen Ort importieren. Für die Arbeit mit einem Datenbestand möglichst nur einen Tab nutzen.
@@ -109,7 +121,7 @@ WEBKIT=1 npm run browser
 npm run pwa
 ```
 
-Die Tests verwenden ausschließlich fiktive Daten. Die Browserprüfung startet einen temporären lokalen Server und ein isoliertes Profil. Sie nutzt auf macOS vorhandenes Chrome oder Playwright Chromium. Bei Bedarf die Browser mit `npx playwright-core install chromium webkit` installieren. Die Screenshots landen im ignorierten Ordner `test-results/`.
+Die Tests verwenden ausschließlich fiktive Daten. Die PWA-Prüfung prüft Manifest, Installierbarkeit und Offline-Navigation in einem temporären Chrome-Profil. Der Browserlauf testet auch die Datenübernahme beim Cache-Wechsel und die Monatsnavigation mit emulierten iPhone- und iPad-Profilen. Die Browserprüfung startet einen temporären lokalen Server und ein isoliertes Profil. Sie nutzt auf macOS vorhandenes Chrome oder Playwright Chromium. Bei Bedarf die Browser mit `npx playwright-core install chromium webkit` installieren. Die Screenshots landen im ignorierten Ordner `test-results/`.
 
 - `src/model.ts` definiert die Datenstruktur und Validierung.
 - `src/finance.ts`, `src/loans.ts` und `src/retirement.ts` enthalten die Berechnungen.

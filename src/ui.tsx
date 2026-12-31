@@ -9,16 +9,20 @@ import {
   type Job,
   type Pot,
   type Retirement,
+  type Goal,
+  type Purchase,
   type Car,
   month,
   shift,
   today,
 } from './model.ts'
 
-export type Entry = Loan | Asset | Payment | Job | Pot | Car | Retirement
-export type Kind = keyof Omit<Plan, 'tax' | 'profile'> | 'cars'
+export type Entry = Loan | Asset | Payment | Job | Pot | Car | Retirement | Goal | Purchase
+export type Kind = keyof Omit<Plan, 'tax' | 'profile' | 'budgets' | 'closed'> | 'cars' | 'purchases'
 export type Editor = { kind: Kind; item: Entry; scenario?: string; occurrence?: string }
 export const titles = {
+  goals: 'Meilensteine',
+  purchases: 'Anschaffungen',
   retirement: 'Altersvorsorge',
   assets: 'Vermögen',
   payments: 'Haushaltsbuch',
@@ -28,6 +32,8 @@ export const titles = {
   cars: 'Autokauf',
 }
 export const labels = {
+  goals: 'Meilenstein',
+  purchases: 'Anschaffung',
   retirement: 'Vorsorgeprodukt',
   assets: 'Vermögenswert',
   payments: 'Buchung',
@@ -172,28 +178,84 @@ export function Pager({
   set: (m: string) => void
   year?: boolean
 }) {
+  const [picker, open] = useState(false)
+  const [draft, change] = useState(period)
   const move = (d: number) => set(year ? String(Number(period) + d) : month(shift(period + '-01', d)))
+  const current = year ? today().slice(0, 4) : month(today())
+  const months = Array.from({ length: 12 }, (_, i) => String(i + 1).padStart(2, '0'))
   return (
     <div className="pager">
-      <button className="icon" aria-label="Zurück" onClick={() => move(-1)}>
+      <button
+        type="button"
+        className="icon"
+        aria-label="Zurück"
+        disabled={period <= (year ? '1900' : '1900-01')}
+        onClick={() => move(-1)}
+      >
         <ChevronLeft />
       </button>
-      <label>
+      <button
+        type="button"
+        className="periodName"
+        onClick={() => {
+          change(period)
+          open(true)
+        }}
+      >
         {periodLabel(period)}
-        <input
-          aria-label="Zeitraum"
-          type={year ? 'number' : 'month'}
-          min={year ? '1900' : '1900-01'}
-          max={year ? '8999' : '8999-12'}
-          value={period}
-          onChange={(e) => {
-            if (e.target.value.length === period.length) set(e.target.value)
-          }}
-        />
-      </label>
-      <button className="icon" aria-label="Weiter" onClick={() => move(1)}>
+      </button>
+      <button
+        type="button"
+        className="icon"
+        aria-label="Weiter"
+        disabled={period >= (year ? '8999' : '8999-12')}
+        onClick={() => move(1)}
+      >
         <ChevronRight />
       </button>
+      {period !== current && (
+        <button type="button" onClick={() => set(current)}>
+          {year ? 'Dieses Jahr' : 'Dieser Monat'}
+        </button>
+      )}
+      {picker && (
+        <Modal title={year ? 'Jahr auswählen' : 'Monat auswählen'} close={() => open(false)}>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault()
+              set(draft)
+              open(false)
+            }}
+          >
+            <label>
+              Jahr
+              <input
+                type="number"
+                min="1900"
+                max="8999"
+                required
+                value={draft.split('-')[0]}
+                onChange={(e) => change(e.target.value + (year ? '' : '-' + draft.split('-')[1]))}
+              />
+            </label>
+            {!year && (
+              <div className="monthOptions">
+                {months.map((m) => (
+                  <button
+                    type="button"
+                    key={m}
+                    aria-pressed={draft.endsWith('-' + m)}
+                    onClick={() => change(draft.split('-')[0] + '-' + m)}
+                  >
+                    {dateLabel('2000-' + m + '-01', { month: 'short' })}
+                  </button>
+                ))}
+              </div>
+            )}
+            <button className="primary">Übernehmen</button>
+          </form>
+        </Modal>
+      )}
     </div>
   )
 }
@@ -241,14 +303,24 @@ export function PeriodSwitch({ period, set }: { period: string; set: (p: string)
 export const more = <Ellipsis size={18} />
 
 const colors = ['#498675', '#c58a38', '#a94c65', '#577ea8', '#8769aa', '#558ca3', '#be673c']
-export function Chart({ series, dates }: { series: { name: string; values: number[] }[]; dates: string[] }) {
+export function Chart({
+  series,
+  dates,
+  estimated,
+  known,
+}: {
+  series: { name: string; values: number[] }[]
+  dates: string[]
+  estimated?: boolean[]
+  known?: boolean[]
+}) {
   const { data } = useApp()
   const ref = useRef<HTMLCanvasElement>(null)
   const [cursor, setCursor] = useState(-1)
   const [hidden, hide] = useState<string[]>([])
   const visible = series.filter((s) => !hidden.includes(s.name))
   const selected = cursor >= 0 && cursor < dates.length ? cursor : dates.length - 1
-  const values = visible.flatMap((s) => s.values)
+  const values = visible.flatMap((s) => s.values.filter((_, i) => known?.[i] !== false))
   const min = Math.min(0, ...values),
     max = Math.max(1, ...values)
   const step = 10 ** Math.floor(Math.log10((max - min) / 4))
@@ -298,13 +370,29 @@ export function Chart({ series, dates }: { series: { name: string; values: numbe
       }
       for (const s of visible) {
         const color = colors[series.indexOf(s) % colors.length]
-        c.beginPath()
-        s.values.forEach((v, i) => c.lineTo(x(i), y(v)))
         c.strokeStyle = color
         c.lineWidth = 2.5
         c.lineJoin = 'round'
-        c.stroke()
-        if (data.chart === 'Fläche' && visible.length === 1) {
+        for (const dashed of [false, true]) {
+          c.beginPath()
+          c.setLineDash(dashed ? [6, 5] : [])
+          s.values.forEach((v, i) => {
+            if (!i || known?.[i] === false || known?.[i - 1] === false || Boolean(estimated?.[i]) !== dashed)
+              return
+            c.moveTo(x(i - 1), y(s.values[i - 1]))
+            c.lineTo(x(i), y(v))
+          })
+          c.stroke()
+        }
+        c.setLineDash([])
+        if (
+          data.chart === 'Fläche' &&
+          visible.length === 1 &&
+          (!estimated || estimated.every((x) => x === estimated[0])) &&
+          (!known || known.every(Boolean))
+        ) {
+          c.beginPath()
+          s.values.forEach((v, i) => c.lineTo(x(i), y(v)))
           c.lineTo(x(dates.length - 1), y(0))
           c.lineTo(x(0), y(0))
           const g = c.createLinearGradient(0, 0, 0, h)
@@ -314,6 +402,7 @@ export function Chart({ series, dates }: { series: { name: string; values: numbe
           c.fill()
         }
         c.beginPath()
+        if (known?.[selected] === false) continue
         c.arc(x(selected), y(s.values[selected]), 4, 0, Math.PI * 2)
         c.fillStyle = color
         c.fill()
@@ -355,6 +444,20 @@ export function Chart({ series, dates }: { series: { name: string; values: numbe
             setCursor(Math.max(0, Math.min(dates.length - 1, selected + (e.key === 'ArrowRight' ? 1 : -1))))
           }
         }}
+        onPointerDown={(e) =>
+          setCursor(
+            Math.max(
+              0,
+              Math.min(
+                dates.length - 1,
+                Math.round(
+                  ((e.nativeEvent.offsetX - pad) / (e.currentTarget.clientWidth - pad - 30)) *
+                    (dates.length - 1),
+                ),
+              ),
+            ),
+          )
+        }
         onPointerMove={(e) =>
           setCursor(
             Math.min(
@@ -369,18 +472,30 @@ export function Chart({ series, dates }: { series: { name: string; values: numbe
             ),
           )
         }
-        onPointerLeave={() => setCursor(-1)}
+        onPointerLeave={(e) => {
+          if (e.pointerType === 'mouse') setCursor(-1)
+        }}
       />
       <div className="chartValues">
-        <small>{periodLabel(month(dates[selected]))}</small>
-        {visible.map((s, i) => (
-          <span key={i}>
-            {s.name}{' '}
-            <b>
-              <Money value={s.values[selected]} />
-            </b>
-          </span>
-        ))}
+        <small>
+          {periodLabel(month(dates[selected]))}{' '}
+          {known?.[selected] === false
+            ? '· Keine historischen Daten'
+            : estimated?.[selected]
+              ? '· Schätzung'
+              : estimated
+                ? '· Ist'
+                : ''}
+        </small>
+        {known?.[selected] !== false &&
+          visible.map((s, i) => (
+            <span key={i}>
+              {s.name}{' '}
+              <b>
+                <Money value={s.values[selected]} />
+              </b>
+            </span>
+          ))}
       </div>
     </div>
   )

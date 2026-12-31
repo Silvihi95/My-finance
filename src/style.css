@@ -1184,3 +1184,325 @@ dialog .sectionHead h3 {
     transition: none !important;
   }
 }
+.overview {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
+}
+.overview > div {
+  min-width: 0;
+}
+.overview .card {
+  height: 100%;
+}
+.overview .monthly {
+  margin-bottom: 12px;
+}
+.overview .stats {
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 12px;
+}
+.overview .stat {
+  padding: 16px;
+  gap: 12px;
+}
+.overview .stat strong {
+  font-size: clamp(17px, 1.53vw, 25px);
+}
+.overview .statLabel {
+  font-size: 12px;
+  gap: 8px;
+}
+.overview .stat .symbol {
+  width: 30px;
+  height: 30px;
+}
+.overview .stat .symbol svg {
+  width: 17px;
+  height: 17px;
+}
+.savingPair {
+  display: flex;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+.savingPair button {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  flex: 1;
+  background: var(--bg);
+  border: none;
+  min-width: 0;
+  text-align: left;
+}
+.savingPair strong {
+  font-size: 21px;
+}
+.ringWrap {
+  display: flex;
+  gap: 22px;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  padding: 12px 0;
+}
+.ring {
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  width: 180px;
+  height: 180px;
+  flex-shrink: 0;
+}
+.ring > div {
+  display: grid;
+  place-content: center;
+  text-align: center;
+  width: 78%;
+  height: 78%;
+  background: var(--paper);
+  border-radius: 50%;
+  padding: 12px;
+}
+.ringList {
+  flex: 1;
+  min-width: 175px;
+}
+.ringList button {
+  width: 100%;
+  padding: 8px;
+  justify-content: flex-start;
+  border: 0;
+  text-align: left;
+  font-size: 12px;
+}
+.ringList button[aria-pressed='true'] {
+  background: var(--soft);
+}
+.ringList b {
+  margin-left: auto;
+}
+.ringList i {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+.layoutEdit,
+.quickGrid {
+  padding: 20px;
+}
+.quickGrid,
+.monthOptions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.monthOptions {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.monthOptions button[aria-pressed='true'] {
+  background: var(--soft);
+  color: var(--sage);
+}
+.pager {
+  gap: 6px;
+  align-items: center;
+}
+.pager .periodName {
+  min-width: 130px;
+}
+.pager .icon {
+  flex: none;
+  min-height: 44px;
+  width: 44px;
+}
+.pager button {
+  touch-action: manipulation;
+}
+.pager label {
+  align-items: stretch;
+}
+.pager input {
+  position: static;
+  opacity: 1;
+}
+.pager dialog form {
+  width: 100%;
+}
+.pager dialog {
+  overflow: auto;
+}
+.mobileMonths {
+  display: none;
+}
+.report {
+  display: grid;
+  gap: 20px;
+}
+textarea {
+  font: inherit;
+  background: var(--paper);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 12px;
+}
+.calendarEvent .tools {
+  padding: 0 0 10px 49px;
+}
+.calendarEvent .tools button {
+  min-height: 33px;
+  padding: 6px 10px;
+  font-size: 12px;
+}
+.card details + details {
+  border-top: 1px solid var(--line);
+}
+.card details summary {
+  min-height: 44px;
+}
+@media (max-width: 1250px) {
+  .overview .stats {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .overview .stat strong {
+    font-size: 21px;
+  }
+}
+@media (max-width: 850px) {
+  .overview {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .overview .card {
+    height: auto;
+  }
+}
+@media (max-width: 600px) {
+  .overview .stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+  .overview .stat {
+    padding: 13px 12px;
+  }
+  .overview .stat strong {
+    font-size: 18px;
+  }
+  .overview .statLabel {
+    gap: 6px;
+    font-size: 11px;
+  }
+  .savingPair strong {
+    font-size: 17px;
+  }
+  .savingPair button {
+    padding: 12px;
+  }
+  .savingPair small {
+    font-size: 11px;
+  }
+  .overview .monthly {
+    margin: 0 0 8px;
+  }
+  .pager .periodName {
+    min-width: 110px;
+    font-size: 13px;
+    padding: 8px;
+  }
+  .pager {
+    gap: 5px;
+  }
+  .mobileMonths {
+    display: block;
+  }
+  .yearTable {
+    display: none;
+  }
+  .monthOptions button {
+    min-height: 44px;
+  }
+  .quickGrid button {
+    min-height: 52px;
+  }
+  .ringWrap {
+    gap: 12px;
+  }
+  .ringList {
+    min-width: 100%;
+  }
+}
+@media print {
+  :root,
+  :root.dark {
+    color-scheme: light;
+    --bg: white;
+    --paper: white;
+    --ink: #172e40;
+    --muted: #465768;
+    --line: #dbdedf;
+    --sage: #376e5c;
+    --wine: #953d53;
+  }
+  aside,
+  .bottom,
+  header,
+  .noPrint,
+  main > .notice,
+  main > button {
+    display: none !important;
+  }
+  main {
+    margin: 0;
+    padding: 0;
+    display: block;
+  }
+  .report {
+    display: block;
+  }
+  .report .card {
+    break-inside: avoid;
+    box-shadow: none;
+    padding: 12px;
+    margin: 6px 0;
+  }
+  .report .metrics {
+    grid-template-columns: repeat(3, 1fr);
+    gap: 8px;
+  }
+  .report .metrics strong {
+    font-size: 16px;
+  }
+  .report canvas {
+    max-height: 160px;
+  }
+  .report p {
+    margin: 12px 0;
+  }
+}
+.stat:hover .statLabel,
+.stat:focus-visible .statLabel {
+  color: var(--ink);
+}
+.hero .heroTotal {
+  display: block;
+  text-align: left;
+  background: transparent;
+  border: 0;
+  padding: 0;
+  max-width: 100%;
+}
+.hero .heroTotal:hover {
+  color: var(--gold);
+}
+.overview .hero:before {
+  background: linear-gradient(90deg, #122739 5%, #122739ed 35%, #122739a3 52%, transparent 73%);
+}
+@media (max-width: 600px) {
+  .overview .hero:before {
+    background:
+      linear-gradient(90deg, #122739 0%, #122739c2 35%, transparent 85%),
+      linear-gradient(0deg, #122739 0%, #12273979 35%, transparent 65%);
+  }
+}
