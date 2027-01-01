@@ -16,6 +16,8 @@ import { validate } from '../src/storage.ts'
 import { balanceDetail, potDetail } from '../src/details.ts'
 import { total } from '../src/metric.ts'
 import { purchaseCheck } from '../src/targets.ts'
+import { reserveTimeline } from '../src/reserveTimeline.ts'
+import { moveBankLinks } from '../src/assignment.ts'
 
 const now = today()
 function fixture() {
@@ -151,17 +153,132 @@ test('Geplante Anschaffung, Sparrate und Verkauf werden in jedem Monat neu bewer
   ]
   const rows = forecast(plan, 3)
   assert.equal(rows[1].balances.get('B'), 2600)
-  assert.equal(rows[1].emergency, 2000)
-  assert.equal(rows[1].emergencyShortfalls.get('safe'), 300)
-  assert.equal(rows[2].emergencyShortfalls.get('safe'), 300)
+  assert.equal(rows[1].emergency, 2300)
+  assert.equal(rows[1].emergencyShortfalls.get('safe'), undefined)
+  assert.equal(rows[2].emergencyShortfalls.get('safe'), undefined)
   assert.equal(rows[2].savingByAccount.get('A'), 100)
   assert.equal(rows[2].balances.get('A'), 1200)
   assert.equal(rows[2].balances.get('Giro'), 300)
-  assert.equal(monthRows(plan, [month(shift(now, 1))])[0].emergency, 2000)
+  assert.equal(monthRows(plan, [month(shift(now, 1))])[0].emergency, 2300)
   assert.equal(ledger(plan).snapshot(now).emergency, 2200)
   plan.assets[2].end = now
   plan.assets[2].booked = true
   assert.equal(forecast(plan, 2)[1].emergency, 2300)
+})
+test('Nettoverkauf ersetzt die Anlage exakt am Termin und erst gebucht im Ist', () => {
+  const data = fixture()
+  const { plan } = data
+  const asset = plan.assets[2]
+  Object.assign(asset, { account: 'B', end: shift(now, 1), sale: 1000, saleTax: 130, saleFee: 20 })
+  Object.assign(plan.pots[0], { amount: 0, autoCover: true })
+  const before = structuredClone(data)
+  const { actual, rows, periods, progress, completion } = reserveTimeline(data, 60)
+  assert.equal(actual.cash, 3500)
+  assert.equal(actual.emergency, 2800)
+  assert.equal(actual.emergencyGap, 200)
+  assert.equal(progress, 93.33)
+  assert.equal(rows[0].assets, 9000)
+  assert.equal(rows[0].emergency, 2800)
+  assert.equal(rows[1].assets, 0)
+  assert.equal(rows[1].cash, 4350)
+  assert.equal(rows[1].gross, 4350)
+  assert.equal(rows[1].emergency, 3000)
+  assert.equal(rows[1].freeSavings, 650)
+  assert.equal(rows[1].movements.find((e) => e.id === asset.id).status, 'Geschätzt')
+  assert.equal(completion.date, rows[1].date)
+  assert.equal(periods[1].incoming, 200)
+  assert.equal(periods[1].credits[0].amount, 850)
+  assert.equal(rows.at(-1).cash, 4350)
+  assert.deepEqual(data, before)
+  assert.equal(total(potDetail(rows[1], plan.pots[0], rows[1].date)), 3000)
+  asset.end = now
+  assert.equal(ledger(plan).snapshot(now).assets, 9000)
+  assert.equal(ledger(plan).snapshot(now).cash, 3500)
+  asset.booked = true
+  const booked = ledger(plan).snapshot(now)
+  assert.equal(booked.cash, 4350)
+  assert.equal(booked.assets, 0)
+  assert.equal(booked.emergency, 3000)
+  assert.equal(booked.movements.length, 1)
+  assert.equal(forecast(plan, 3).at(-1).cash, 4350)
+  assert.deepEqual(validate(JSON.parse(JSON.stringify(data))).plan.assets[2], asset)
+  asset.saleTax = 1001
+  assert.throws(() => validate(data))
+})
+test('Entnahme, kontoübergreifender Transfer und Wiederauffüllen durch Gegenstandsverkauf', () => {
+  const data = fixture()
+  const { plan } = data
+  Object.assign(plan.pots[0], { autoCover: true, amount: 0, target: 2600 })
+  Object.assign(plan.assets[2], { type: 'Gegenstand', account: 'B', end: shift(now, 2), sale: 700 })
+  plan.payments = [
+    {
+      ...newPayment(),
+      name: 'Umzug',
+      account: 'A',
+      destination: 'B',
+      type: 'Umbuchung',
+      amount: 200,
+      date: shift(now, 1),
+      interval: 'Einmalig',
+    },
+    {
+      ...newPayment(),
+      name: 'Reparatur',
+      account: 'B',
+      amount: 800,
+      date: shift(now, 1),
+      interval: 'Einmalig',
+    },
+  ]
+  const { periods, rows, recovery, firstGap } = reserveTimeline(data, 6)
+  assert.equal(firstGap, 1)
+  assert.equal(recovery.date, rows[2].date)
+  assert.equal(periods[1].incoming, 0)
+  assert.equal(periods[1].credits.length, 0)
+  assert.equal(periods[1].outgoing, 600)
+  assert.equal(periods[2].incoming, 600)
+  assert.equal(rows[2].freeSavings, 100)
+  assert.equal(rows[2].cash, 3400)
+  for (const p of periods) assert.equal(p.opening + p.incoming - p.outgoing, p.row.emergency)
+  plan.assets[2].account = 'Giro'
+  assert.equal(reserveTimeline(data, 6).recovery, undefined)
+  plan.assets[2].account = ''
+  assert.equal(forecast(plan, 3)[2].assets, 9000)
+})
+test('Gebundenes Vermögen und Wertpapiere bleiben bei der automatischen Deckung außen vor', () => {
+  const { plan } = fixture()
+  Object.assign(plan.pots[0], { amount: 0, autoCover: true })
+  plan.assets[1].purpose = 'Gebundenes Vermögen'
+  const snap = ledger(plan).snapshot(now)
+  assert.equal(snap.emergency, 800)
+  assert.equal(snap.emergencyGap, 2200)
+  assert.equal(snap.locked, 2000)
+  assert.equal(snap.assets, 9000)
+  assert.equal(snap.gross, 12500)
+  assert.equal(snap.movements.length, 0)
+})
+test('Kontokorrektur behält Buchungen, Salden, Spartöpfe und Kontoverknüpfungen', () => {
+  const data = fixture()
+  const { plan } = data
+  plan.payments.push({
+    ...newPayment(),
+    name: 'Zahlung',
+    account: 'B',
+    amount: 10,
+    date: now,
+    booked: true,
+    interval: 'Einmalig',
+  })
+  const before = structuredClone(plan)
+  plan.assets[1].type = 'Aktien'
+  moveBankLinks(plan, 'B', 'A', data)
+  assert.deepEqual(plan.payments[0], { ...before.payments[0], account: 'A' })
+  assert.equal(plan.pots[0].account, 'A')
+  assert.deepEqual(plan.pots[0].additionalAccounts, [])
+  assert.equal(ledger(plan).snapshot(now).cash, 1490)
+  assert.equal(ledger(plan).snapshot(now).assets, 11000)
+  assert.equal(ledger(plan).snapshot(now).emergency, 790)
+  assert.deepEqual(validate(data).plan, plan)
 })
 test('Pauschale und weitere Notgroschen belegen denselben Kontostand nur einmal', () => {
   const { plan } = fixture()

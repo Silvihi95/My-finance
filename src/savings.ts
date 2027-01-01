@@ -41,6 +41,9 @@ export function savingTotals(
   const shortfalls = new Map<string, number>()
   const emergencyShortfalls = new Map<string, number>()
   const available = new Map([...balances].map(([id, value]) => [id, Math.max(0, value)]))
+  const liquid = new Set(
+    plan.assets.filter((a) => a.type === 'Guthaben' && a.purpose !== 'Gebundenes Vermögen').map((a) => a.id),
+  )
   // Restricted pots have priority. Each account can fund only its remaining balance.
   for (const p of plan.pots) {
     if (p.emergency || !balances.has(p.account)) continue
@@ -57,9 +60,9 @@ export function savingTotals(
   for (const p of reserves) {
     const ids = reserveAccounts(p)
     const parts = new Map<string, number>()
-    let missing = pots.get(p.id) ?? 0
+    let missing = p.autoCover && pots.has(p.id) ? p.target : (pots.get(p.id) ?? 0)
     for (const id of ids) {
-      const eligible = Math.max(0, (available.get(id) ?? 0) - (unrealized.get(id) ?? 0))
+      const eligible = liquid.has(id) ? (available.get(id) ?? 0) : 0
       const amount = round(Math.min(missing, eligible))
       parts.set(id, amount)
       available.set(id, round((available.get(id) ?? 0) - amount))

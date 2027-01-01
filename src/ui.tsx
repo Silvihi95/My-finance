@@ -321,24 +321,31 @@ export function Chart({
   estimated,
   known,
   opening = false,
+  reference,
+  onPoint,
 }: {
   series: { name: string; values: number[] }[]
   dates: string[]
   estimated?: boolean[]
   known?: boolean[]
   opening?: boolean
+  reference?: number
+  onPoint?: (index: number) => void
 }) {
   const { data } = useApp()
   const ref = useRef<HTMLCanvasElement>(null)
   const [cursor, setCursor] = useState(-1)
   const [hidden, hide] = useState<string[]>([])
   const visible = series.filter((s) => !hidden.includes(s.name))
-  const selected = cursor >= 0 && cursor < dates.length ? cursor : dates.length - 1
+  const selected = cursor >= 0 && cursor < dates.length ? cursor : onPoint ? 1 : dates.length - 1
   const label =
-    opening && !selected
-      ? 'Anfangsbestand · ' + dateLabel(dates[selected])
-      : periodLabel(month(dates[selected]))
+    onPoint && selected === 1
+      ? dateLabel(dates[selected])
+      : opening && !selected
+        ? 'Anfangsbestand · ' + dateLabel(dates[selected])
+        : periodLabel(month(dates[selected]))
   const values = visible.flatMap((s) => s.values.filter((_, i) => known?.[i] !== false))
+  if (reference !== undefined) values.push(reference)
   const min = Math.min(0, ...values),
     max = Math.max(1, ...values)
   const step = 10 ** Math.floor(Math.log10((max - min) / 4))
@@ -346,6 +353,11 @@ export function Chart({
   const start = Math.floor(min / grid) * grid,
     finish = Math.ceil(max / grid) * grid
   const pad = data.private ? 22 : 66
+  const pointAt = (offset: number, width: number) =>
+    Math.min(
+      dates.length - 1,
+      Math.max(0, Math.round(((offset - pad) / (width - pad - 30)) * (dates.length - 1))),
+    )
   useEffect(() => {
     const canvas = ref.current!
     const draw = () => {
@@ -385,6 +397,14 @@ export function Chart({
         const tick = opening && j === 0 ? 'Start' : dateLabel(dates[j], { month: 'short', year: '2-digit' })
         c.fillText(tick, x(j), h - 6)
       }
+      if (reference !== undefined) {
+        c.strokeStyle = style.getPropertyValue('--muted')
+        c.lineWidth = 1.5
+        c.beginPath()
+        c.moveTo(x(0), y(reference))
+        c.lineTo(x(dates.length - 1), y(reference))
+        c.stroke()
+      }
       for (const s of visible) {
         const color = colors[series.indexOf(s) % colors.length]
         c.strokeStyle = color
@@ -403,6 +423,7 @@ export function Chart({
         }
         c.setLineDash([])
         if (
+          reference === undefined &&
           data.chart === 'Fläche' &&
           visible.length === 1 &&
           (!estimated || estimated.every((x) => x === estimated[0])) &&
@@ -418,6 +439,14 @@ export function Chart({
           c.fillStyle = g
           c.fill()
         }
+        if (reference !== undefined)
+          s.values.forEach((v, i) => {
+            c.beginPath()
+            c.arc(x(i), y(v), i === selected ? 5 : dates.length > 36 ? 1.8 : 3, 0, Math.PI * 2)
+            c.fillStyle = v < reference ? style.getPropertyValue('--reserve-low') : color
+            c.fill()
+          })
+        if (reference !== undefined) continue
         c.beginPath()
         if (known?.[selected] === false) continue
         c.arc(x(selected), y(s.values[selected]), 4, 0, Math.PI * 2)
@@ -455,7 +484,13 @@ export function Chart({
         aria-valuemax={dates.length}
         aria-valuenow={selected + 1}
         aria-valuetext={label}
+        style={{ cursor: onPoint ? 'pointer' : undefined }}
+        onClick={onPoint && ((e) => onPoint(pointAt(e.nativeEvent.offsetX, e.currentTarget.clientWidth)))}
         onKeyDown={(e) => {
+          if (onPoint && ['Enter', ' '].includes(e.key)) {
+            e.preventDefault()
+            onPoint(selected)
+          }
           if (e.key === 'Home' || e.key === 'End') {
             e.preventDefault()
             setCursor(e.key === 'Home' ? 0 : dates.length - 1)
@@ -465,34 +500,8 @@ export function Chart({
             setCursor(Math.max(0, Math.min(dates.length - 1, selected + (e.key === 'ArrowRight' ? 1 : -1))))
           }
         }}
-        onPointerDown={(e) =>
-          setCursor(
-            Math.max(
-              0,
-              Math.min(
-                dates.length - 1,
-                Math.round(
-                  ((e.nativeEvent.offsetX - pad) / (e.currentTarget.clientWidth - pad - 30)) *
-                    (dates.length - 1),
-                ),
-              ),
-            ),
-          )
-        }
-        onPointerMove={(e) =>
-          setCursor(
-            Math.min(
-              dates.length - 1,
-              Math.max(
-                0,
-                Math.round(
-                  ((e.nativeEvent.offsetX - pad) / (e.currentTarget.clientWidth - pad - 30)) *
-                    (dates.length - 1),
-                ),
-              ),
-            ),
-          )
-        }
+        onPointerDown={(e) => setCursor(pointAt(e.nativeEvent.offsetX, e.currentTarget.clientWidth))}
+        onPointerMove={(e) => setCursor(pointAt(e.nativeEvent.offsetX, e.currentTarget.clientWidth))}
         onPointerLeave={(e) => {
           if (e.pointerType === 'mouse') setCursor(-1)
         }}
@@ -515,6 +524,11 @@ export function Chart({
               <b>
                 <Money value={s.values[selected]} />
               </b>
+              {onPoint && (
+                <button className="link" onClick={() => onPoint(selected)}>
+                  Details
+                </button>
+              )}
             </span>
           ))}
       </div>

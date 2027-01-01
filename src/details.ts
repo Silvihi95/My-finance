@@ -1,6 +1,6 @@
 import { ledger, type monthRows } from './finance.ts'
 import { reserveAccounts } from './savings.ts'
-import { month, today, round, type Plan, type Payment, type Pot } from './model.ts'
+import { month, today, round, sum, type Plan, type Payment, type Pot } from './model.ts'
 import { group, line, signed, total, type Detail, type Group } from './metric.ts'
 
 export type Month = ReturnType<typeof monthRows>[number]
@@ -298,8 +298,12 @@ export function balanceDetail(
   }
 }
 
-export function potBalance(snap: Pick<Balance, 'pots' | 'emergencyShortfalls'>, p: Pot) {
-  return round((snap.pots.get(p.id) ?? 0) - (snap.emergencyShortfalls.get(p.id) ?? 0))
+export function potBalance(
+  snap: Pick<Balance, 'pots' | 'emergencyShortfalls' | 'emergencyCoverage'>,
+  p: Pot,
+) {
+  if (p.emergency) return sum([...(snap.emergencyCoverage.get(p.id)?.values() ?? [])], (v) => v)
+  return snap.pots.get(p.id) ?? 0
 }
 export function potDetail(snap: Balance, p: Pot, date: string): Detail {
   const entries = snap.potMovements.filter((e) => e.pot === p.id)
@@ -307,7 +311,7 @@ export function potDetail(snap: Balance, p: Pot, date: string): Detail {
     subtitle: date + ' · ' + (p.emergency ? 'Notgroschen' : 'Zweckgebunden'),
     target: p.target,
     note: p.emergency
-      ? 'Die Deckung folgt den verfügbaren Kontoständen. Die Sparrate fließt auf das Zielkonto. Offene Verkaufserlöse zählen erst nach der Buchung.'
+      ? 'Die Deckung folgt den verfügbaren Kontoständen. Im Ist zählen gebuchte Verkäufe. Die Prognose berücksichtigt geschätzte Nettoerlöse ab dem Verkaufsdatum.'
       : undefined,
     allocationTitle: p.emergency ? 'Deckung nach Konten' : undefined,
     allocations: p.emergency
@@ -319,15 +323,32 @@ export function potDetail(snap: Balance, p: Pot, date: string): Detail {
           ),
         )
       : undefined,
-    groups: [
-      group('Anfangsbestand', [
-        line(p.name, snap.openingPots.get(p.id) ?? 0, { account: p.account, date: month(date) + '-01' }),
-      ]),
-      group('Einzahlungen und Entnahmen', entries),
-      ...(snap.emergencyShortfalls.has(p.id)
-        ? [group('Unterdeckung', [line('Ungedeckter Betrag', -snap.emergencyShortfalls.get(p.id)!)])]
-        : []),
-    ],
+    groups:
+      p.emergency && p.autoCover
+        ? [
+            group(
+              'Reserviertes Guthaben',
+              reserveAccounts(p).map((account) =>
+                line('Deckung', snap.emergencyCoverage.get(p.id)?.get(account) ?? 0, {
+                  account,
+                  date,
+                  detail: accountDetail({ ...snap, date }, account),
+                }),
+              ),
+            ),
+          ]
+        : [
+            group('Anfangsbestand', [
+              line(p.name, snap.openingPots.get(p.id) ?? 0, {
+                account: p.account,
+                date: month(date) + '-01',
+              }),
+            ]),
+            group('Einzahlungen und Entnahmen', entries),
+            ...(snap.emergencyShortfalls.has(p.id)
+              ? [group('Unterdeckung', [line('Ungedeckter Betrag', -snap.emergencyShortfalls.get(p.id)!)])]
+              : []),
+          ],
     action: { kind: 'pots', item: p },
     add: {
       type: 'Rücklage',

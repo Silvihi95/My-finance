@@ -238,7 +238,7 @@ export const defaultProfile = () => ({
 export const asset = z
   .object({
     ...base,
-    type: z.enum(['Guthaben', 'Aktien', 'Wertpapierdepot', 'Anlage', 'Fahrzeug']),
+    type: z.enum(['Guthaben', 'Aktien', 'Wertpapierdepot', 'Anlage', 'Fahrzeug', 'Gegenstand']),
     accountType: z.enum(accountTypes).default('Girokonto'),
     bank: z.string().max(100).default(''),
     purpose: z.enum(purposes).default('Zahlungsverkehr'),
@@ -253,8 +253,19 @@ export const asset = z
     growth: rate,
     end: optionalDate,
     sale: money,
+    saleTax: money.optional(),
+    saleFee: money.optional(),
   })
   .refine((a) => !a.end || a.end >= a.date, 'Verkauf vor dem Startdatum')
+  .refine((a) => !a.end || netSale(a) >= 0, 'Steuern und Gebühren übersteigen den Verkaufserlös.')
+
+export function netSale(a: { sale: number; saleTax?: number; saleFee?: number }) {
+  return round(a.sale - (a.saleTax ?? 0) - (a.saleFee ?? 0))
+}
+
+export function saleBooked(a: Asset) {
+  return Boolean(a.end && a.end <= today() && (a.booked || a.end <= a.bookedUntil))
+}
 const funding = z.discriminatedUnion('type', [
   z.object({ type: z.literal('Sparguthaben'), account: name, amount: money.positive().optional() }),
   z.object({ type: z.literal('Rücklagen'), pot: name, amount: money.positive().optional() }),
@@ -352,6 +363,7 @@ export const pot = z
     annual: z.boolean().default(false),
     start: optionalDate.default(''),
     emergency: z.boolean(),
+    autoCover: z.boolean().optional(),
     additionalAccounts: z.array(name).optional(),
     changes,
     account,

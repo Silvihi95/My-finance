@@ -228,7 +228,7 @@ function DetailLine({
   )
 }
 
-function MetricDialog({ title, detail, close }: { title: string; detail: Detail; close: () => void }) {
+export function MetricDialog({ title, detail, close }: { title: string; detail: Detail; close: () => void }) {
   const { data, edit } = useApp()
   const { scenario, groups, allocations, budget, readOnly } = detail
   const active = data.scenarios.find((s) => s.id === scenario)

@@ -3,6 +3,7 @@ import { useState, type ReactNode } from 'react'
 import { Plus, Trash2, X } from 'lucide-react'
 import {
   asset,
+  netSale,
   retirement,
   retirementTypes,
   accountTypes,
@@ -41,6 +42,7 @@ import {
 } from './finance.ts'
 import { potRate } from './savings.ts'
 import { checkLinks } from './storage.ts'
+import { moveBankLinks } from './assignment.ts'
 import { FundingEditor } from './fundingEditor.tsx'
 import { allocation } from './funding.ts'
 import { Modal, Money, labels, useApp, type Editor, type Entry } from './ui.tsx'
@@ -99,12 +101,20 @@ export function EditorDialog({ editor, close }: { editor: Editor; close: () => v
     if (!exists && 'date' in item && item.date < data.startDate) return { ...item, date: planningDay(data) }
     if (kind === 'assets' || kind === 'loans') {
       const entry = item as Asset | Loan
+      if ('end' in entry)
+        return {
+          ...entry,
+          saleTax: entry.saleTax ?? 0,
+          saleFee: entry.saleFee ?? 0,
+          booked: entry.booked || Boolean(entry.end && entry.end <= entry.bookedUntil),
+        }
       const date = 'end' in entry ? entry.end : entry.start || shift(entry.date, -1)
       return { ...entry, booked: entry.booked || Boolean(date && date <= entry.bookedUntil) }
     }
     return item
   })
   const [error, setError] = useState('')
+  const [replacement, setReplacement] = useState('')
   const [numeric, inputs] = useState<Record<string, string>>({})
   function commit(remove = false) {
     const next = structuredClone(data)
@@ -182,6 +192,8 @@ export function EditorDialog({ editor, close }: { editor: Editor; close: () => v
         copy.payments[index].planned = share(item as Payment)
     }
     try {
+      if (!remove && reclassifying && replacement)
+        moveBankLinks(copy, a.id, replacement, scenario ? undefined : next)
       checkLinks(copy)
       if (!remove && kind === 'payments' && p.funding.length) {
         const saved = single || !exists ? copy.payments.at(-1)! : copy.payments[index]
@@ -238,7 +250,10 @@ export function EditorDialog({ editor, close }: { editor: Editor; close: () => v
         } else p.variableTransfer = undefined
       }
       if (kind === 'jobs' && (next as Job).date > today()) (next as Job).open = true
-      if (kind === 'pots' && key === 'emergency' && !v) delete (next as Pot).additionalAccounts
+      if (kind === 'pots' && key === 'emergency' && !v) {
+        delete (next as Pot).additionalAccounts
+        delete (next as Pot).autoCover
+      }
       if (kind === 'assets' && key === 'booked' && !v) (next as Asset).bookedUntil = ''
       if (kind === 'assets' && key === 'end' && (!v || String(v) > today())) (next as Asset).booked = false
       if (kind === 'loans' && (next as Loan).type === 'Bestehender Kredit') {
@@ -251,6 +266,8 @@ export function EditorDialog({ editor, close }: { editor: Editor; close: () => v
         if (key === 'accountType') a.purpose = defaultPurpose(a.accountType)
         a.end = ''
         a.sale = 0
+        a.saleTax = 0
+        a.saleFee = 0
         if (key === 'type') a.growth = 0
       }
       set(next)
@@ -270,7 +287,7 @@ export function EditorDialog({ editor, close }: { editor: Editor; close: () => v
             type={data.private ? 'password' : 'text'}
             autoComplete="off"
             inputMode="decimal"
-            required
+            required={options !== 'optional'}
             pattern={options === 'rate' ? '-?[0-9]+([.,][0-9]+)?' : '[0-9]+([.,][0-9]{1,2})?'}
             value={numeric[key] ?? String(value).replace('.', ',')}
             onFocus={(e) => e.target.select()}
@@ -327,6 +344,8 @@ export function EditorDialog({ editor, close }: { editor: Editor; close: () => v
     s = draft as Pot,
     buy = draft as Purchase
   const accounts = plan.assets.filter((a) => a.type === 'Guthaben')
+  const reclassifying =
+    kind === 'assets' && exists && (item as Asset).type === 'Guthaben' && a.type !== 'Guthaben'
   const salaryChoices =
     kind === 'payments' && isSalary(p) && p.interval === 'Einmalig' && !p.original && !p.additionalSalary
       ? plan.payments.filter(
@@ -808,7 +827,33 @@ export function EditorDialog({ editor, close }: { editor: Editor; close: () => v
                   />
                 </label>
               )}
-              {field('type', 'Art', ['Guthaben', 'Wertpapierdepot', 'Aktien', 'Anlage', 'Fahrzeug'])}
+              {field('type', 'Art', [
+                'Guthaben',
+                'Wertpapierdepot',
+                'Aktien',
+                'Anlage',
+                'Fahrzeug',
+                'Gegenstand',
+              ])}
+              {reclassifying && (
+                <label className="wide">
+                  Bankkonto für verknüpfte Buchungen und Spartöpfe
+                  <select value={replacement} onChange={(e) => setReplacement(e.target.value)}>
+                    <option value="">Keine Neuzuordnung</option>
+                    {accounts
+                      .filter((bank) => bank.id !== a.id)
+                      .map((bank) => (
+                        <option key={bank.id} value={bank.id}>
+                          {bank.name}
+                        </option>
+                      ))}
+                  </select>
+                  <small>
+                    Der Wert bleibt bei der Anlage. Wähle bei bestehenden Verknüpfungen das zugehörige
+                    Bankkonto für die Zahlungen.
+                  </small>
+                </label>
+              )}
               {a.type === 'Guthaben' && field('accountType', 'Kontotyp', accountTypes)}
               {a.type === 'Guthaben' && field('purpose', 'Verwendung', purposes)}
               {field('symbol', 'Symbol', symbols)}
@@ -822,10 +867,28 @@ export function EditorDialog({ editor, close }: { editor: Editor; close: () => v
               {a.type !== 'Guthaben' && (
                 <>
                   {field('growth', 'Wertentwicklung pro Jahr (%)', 'rate')}
-                  {field('end', 'Verkaufsdatum (optional)', 'optional')}
-                  {a.end && field('sale', 'Verkaufserlös (€)')}
-                  {a.end && link('account', 'Erlös auf Konto', accounts)}
-                  {a.end && a.end <= today() && field('booked', 'Verkauf erfolgt', 'checkbox')}
+                  {field(
+                    'end',
+                    a.booked ? 'Verkaufsdatum' : 'Erwartetes Verkaufsdatum (optional)',
+                    'optional',
+                  )}
+                  {a.end && (
+                    <>
+                      {field('sale', 'Verkaufserlös brutto (€)')}
+                      {field('saleTax', 'Steuern (€)', 'optional')}
+                      {field('saleFee', 'Gebühren (€)', 'optional')}
+                      {link(
+                        'account',
+                        'Erlös auf Konto',
+                        accounts.filter((x) => x.id !== a.id && x.date <= a.end),
+                        true,
+                      )}
+                      <p className="wide">
+                        {a.booked ? 'Gebuchter' : 'Geschätzter'} Nettoerlös <Money value={netSale(a)} />
+                      </p>
+                      {a.end <= today() && field('booked', 'Verkauf erfolgt', 'checkbox')}
+                    </>
+                  )}
                 </>
               )}
             </>
@@ -847,8 +910,16 @@ export function EditorDialog({ editor, close }: { editor: Editor; close: () => v
           )}
           {kind === 'pots' && (
             <>
-              {field('amount', s.emergency ? 'Notgroschen (€)' : 'Aktueller Betrag (€)')}
+              {!s.autoCover && field('amount', s.emergency ? 'Notgroschen (€)' : 'Aktueller Betrag (€)')}
               {field('target', 'Sparziel (€)')}
+              {s.emergency &&
+                field('autoCover', 'Guthaben automatisch bis zum Sparziel reservieren', 'checkbox')}
+              {s.autoCover && (
+                <p className="wide">
+                  Die Reservierung folgt dem Kontostand. Nur ausdrücklich eingerichtete Sparraten lösen
+                  Umbuchungen aus.
+                </p>
+              )}
               {field('automatic', 'Rate automatisch berechnen', 'checkbox')}
               {s.automatic && field('annual', 'Jährlich wiederholen', 'checkbox')}
               {field('start', 'Beginn (optional)', 'optional')}

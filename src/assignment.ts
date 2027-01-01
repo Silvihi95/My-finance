@@ -1,4 +1,4 @@
-import { type Plan, type Payment } from './model.ts'
+import { netSale, type Plan, type Payment, type Data } from './model.ts'
 import { checkLinks } from './storage.ts'
 
 export function transferTarget(plan: Plan, payment: Payment) {
@@ -15,6 +15,41 @@ export function needsAssignment(plan: Plan, payment: Payment) {
     (!payment.account && !payment.funding.length) ||
     (['Rücklage', 'Entnahme', 'Umbuchung'].includes(payment.type) && !transferTarget(plan, payment))
   )
+}
+
+// Only called on the editor's draft after the user selects a replacement bank.
+export function moveBankLinks(plan: Plan, from: string, to: string, data?: Data) {
+  const bank = plan.assets.find((a) => a.id === to && a.type === 'Guthaben')
+  if (!bank) throw Error('Bitte ein Bankkonto auswählen.')
+  const replace = (id: string) => (id === from ? to : id)
+  const linked = [
+    ...plan.assets,
+    ...plan.loans,
+    ...plan.jobs,
+    ...plan.retirement,
+    ...plan.pots,
+    ...plan.payments,
+    ...plan.loans.flatMap((l) => l.redirect),
+    ...plan.spending.rules,
+    ...plan.payments.flatMap((p) => p.shares),
+    ...(data ? [...data.cars, ...data.purchases, ...data.purchases.flatMap((p) => p.sources)] : []),
+  ]
+  for (const entry of linked) entry.account = replace(entry.account)
+  for (const p of plan.pots) {
+    p.sourceAccount = replace(p.sourceAccount)
+    if (p.additionalAccounts)
+      p.additionalAccounts = [...new Set(p.additionalAccounts.map(replace))].filter((id) => id !== p.account)
+  }
+  for (const p of plan.payments) {
+    if (p.allocation === 'Konto' || ['Umbuchung', 'Entnahme', 'Rücklage'].includes(p.type))
+      p.destination = replace(p.destination)
+    for (const part of p.funding) if ('account' in part) part.account = replace(part.account)
+    if (p.account === to && p.date < bank.date)
+      throw Error('Der Stichtag des neuen Kontos liegt nach einer verknüpften Buchung.')
+  }
+  plan.defaultAccount = replace(plan.defaultAccount)
+  plan.businessAccount = replace(plan.businessAccount)
+  checkLinks(plan)
 }
 
 export function unassigned(plan: Plan) {
@@ -42,7 +77,7 @@ export function unassigned(plan: Plan) {
       ...a,
       kind: 'assets' as const,
       date: a.end,
-      amount: a.sale,
+      amount: netSale(a),
       detail: 'Verkauf',
       needsTarget: false,
     }))

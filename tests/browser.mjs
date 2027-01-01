@@ -368,6 +368,7 @@ try {
       'Variable Ausgaben',
       'Vermögen',
       'Spartöpfe',
+      'Notgroschen',
       'Finanzkalender',
       'Kredite',
       'Autokauf',

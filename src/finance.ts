@@ -10,7 +10,8 @@ import {
   type Data,
   planningDay,
   type Loan,
-  type Asset,
+  netSale,
+  saleBooked,
   type Payment,
   type Car,
   type Scenario,
@@ -31,6 +32,7 @@ import { consumption, converted, spendingName } from './spending.ts'
 import { line, subtotal, type Line } from './metric.ts'
 
 export type AccountMovement = {
+  status?: string
   category?: string
   loan?: boolean
   assumption?: boolean
@@ -255,7 +257,8 @@ export function ledger(plan: Plan) {
     plan.assets.some((a) => a.date <= date) || plan.retirement.some((p) => p.amount > 0 && date >= current)
   const isPaid = (l: Loan, date: string) =>
     date <= current && (date <= l.bookedUntil || l.paid.includes(date))
-  const saleDone = (a: Asset) => a.end && a.end <= current && (a.booked || a.end <= a.bookedUntil)
+  const canPostSale = (account: string, date: string) =>
+    date > (reconciled.get(account) || '') && accounts.some((a) => a.id === account && a.date <= date)
   const events = (m: string, project = false) => {
     const items: (Omit<Payment, 'type'> & {
       type: Payment['type'] | 'Betriebsausgabe'
@@ -340,17 +343,18 @@ export function ledger(plan: Plan) {
       }
     }
     for (const a of plan.assets)
-      if (a.end && a.end.startsWith(m)) {
+      if (a.type !== 'Guthaben' && a.end && a.end.startsWith(m)) {
         items.push({
           ...template,
           id: a.id,
           name: a.name,
           category: 'Verkauf',
           date: a.end,
-          amount: a.sale,
-          flow: a.sale,
+          amount: netSale(a),
+          flow: netSale(a),
           account: a.account,
-          booked: Boolean(saleDone(a)),
+          booked: saleBooked(a),
+          status: saleBooked(a) ? 'Bestätigt' : 'Geschätzt',
           type: 'Einnahme',
           fixed: false,
           source: 'sale',
@@ -801,7 +805,7 @@ export function ledger(plan: Plan) {
     sum(
       plan.assets.filter(
         (a) =>
-          a.type !== 'Guthaben' && a.date <= date && (!a.end || a.end > date || (!project && !saleDone(a))),
+          a.type !== 'Guthaben' && a.date <= date && (!a.end || a.end > date || (!project && !saleBooked(a))),
       ),
       (a) =>
         a.amount *
@@ -815,7 +819,6 @@ export function ledger(plan: Plan) {
     holdings: Map<string, number>,
     e: ReturnType<typeof events>[number],
     journal?: Journal,
-    unrealized?: Map<string, number>,
   ) => {
     const active = (key: string) =>
       balances.has(key) && accounts.some((a) => a.id === key && a.date <= e.date)
@@ -837,6 +840,7 @@ export function ledger(plan: Plan) {
         other,
         name: e.name,
         category: e.category,
+        status: e.source === 'sale' ? e.status : undefined,
         loan: e.source === 'loan',
         id: e.id,
         date: e.date,
@@ -883,7 +887,7 @@ export function ledger(plan: Plan) {
           part.type === 'Rücklagen' &&
           plan.pots.find((p) => p.id === part.pot)?.additionalAccounts?.length
         ) {
-          const coverage = savingTotals(plan, balances, pots, unrealized).emergencyCoverage.get(part.pot)
+          const coverage = savingTotals(plan, balances, pots).emergencyCoverage.get(part.pot)
           let rest = part.amount
           for (const [id, value] of coverage ?? []) {
             const used = Math.min(rest, value)
@@ -998,7 +1002,11 @@ export function ledger(plan: Plan) {
         .filter(Boolean)
         .sort()[0] ||
       date
-    const pots = new Map(plan.pots.map((p) => [p.id, p.start && p.start > date ? 0 : p.amount]))
+    const pots = new Map(
+      plan.pots
+        .filter((p) => !p.start || p.start <= date || !p.autoCover)
+        .map((p) => [p.id, p.start && p.start > date ? 0 : p.amount]),
+    )
     let openingPots = new Map(pots)
     const holdings = new Map<string, number>()
     for (let i = 0; i <= index(date) - index(from); i++) {
@@ -1014,7 +1022,7 @@ export function ledger(plan: Plan) {
     }
     const assetBalances = new Map(
       plan.assets
-        .filter((a) => a.type !== 'Guthaben' && a.date <= date && (!a.end || a.end > date || !saleDone(a)))
+        .filter((a) => a.type !== 'Guthaben' && a.date <= date && (!a.end || a.end > date || !saleBooked(a)))
         .map((a) => [a.id, round(a.amount + (holdings.get(a.id) ?? 0))]),
     )
     const pensionCapital = date < current ? 0 : sum(plan.retirement, (p) => p.amount)
@@ -1031,6 +1039,7 @@ export function ledger(plan: Plan) {
     loans,
     payments,
     events,
+    canPostSale,
     budget,
     debt,
     investments,
@@ -1080,6 +1089,10 @@ function projectMonths(plan: Plan, book: ReturnType<typeof ledger>, count: numbe
   const holdings = new Map(initial.holdings)
   const values = new Map(plan.retirement.map((p) => [p.id, p.amount]))
   const pending = new Set(initial.warnings)
+  const sold = new Set(plan.assets.filter(saleBooked).map((a) => a.id))
+  for (const a of plan.assets)
+    if (a.type !== 'Guthaben' && a.end && a.end < month(now) && !sold.has(a.id))
+      pending.add(a.name + ' · Verkauf überfällig. Bitte Datum und Buchungsstatus prüfen.')
   let cost = 0
   const costs: Line[] = []
   const rows = []
@@ -1230,8 +1243,9 @@ function projectMonths(plan: Plan, book: ReturnType<typeof ledger>, count: numbe
       budget.potential = Math.max(0, budget.free)
     }
     for (const e of future) {
-      book.apply(balances, pots, holdings, e, journal, unrealized)
-      if (e.source === 'sale' || (e.type === 'Einnahme' && e.category === 'Verkauf'))
+      book.apply(balances, pots, holdings, e, journal)
+      if (e.source === 'sale' && (!e.amount || book.canPostSale(e.account, e.date))) sold.add(e.id)
+      if ((e.source === 'sale' && sold.has(e.id)) || (e.type === 'Einnahme' && e.category === 'Verkauf'))
         unrealized.set(e.account, round((unrealized.get(e.account) ?? 0) + e.amount))
     }
     const { rule, provision } = budget.consumption
@@ -1259,7 +1273,7 @@ function projectMonths(plan: Plan, book: ReturnType<typeof ledger>, count: numbe
     const pension = sum(benefitsThisMonth, (b) => b.pension)
     const assetBalances = new Map(
       plan.assets
-        .filter((a) => a.type !== 'Guthaben' && a.date <= date && (!a.end || a.end > date))
+        .filter((a) => a.type !== 'Guthaben' && a.date <= date && !sold.has(a.id))
         .map((a) => {
           const months = Math.max(0, index(date) - Math.max(index(now), index(a.date)))
           return [a.id, round(a.amount * (1 + a.growth / 100) ** (months / 12) + (holdings.get(a.id) ?? 0))]

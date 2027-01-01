@@ -30,7 +30,7 @@ try {
   assert.equal(manifest.name, 'MyFinance')
   console.log('Installability and manifest OK')
   await page.getByRole('button', { name: 'Beispieldaten ansehen' }).click()
-  for (const name of ['Vermögen', 'Finanzkalender', 'Altersvorsorge', 'Jahresplanung', 'Szenarien']) {
+  for (const name of ['Vermögen', 'Notgroschen', 'Finanzkalender', 'Altersvorsorge', 'Jahresplanung', 'Szenarien']) {
     await page.getByRole('button', { name, exact: true }).click()
     await page.getByRole('heading', { name, level: 1 }).waitFor()
   }

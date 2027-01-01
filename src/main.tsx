@@ -47,12 +47,14 @@ import '@fontsource-variable/inter/wght.css'
 import './style.css'
 
 import { VariableExpenses } from './variable.tsx'
+import { Emergency } from './emergency.tsx'
 const pages = {
   Übersicht: [LayoutDashboard, Dashboard],
   Haushaltsbuch: [BookOpen, Book],
   'Variable Ausgaben': [ShoppingBag, VariableExpenses],
   Vermögen: [Wallet, Assets],
   Spartöpfe: [PiggyBank, Pots],
+  Notgroschen: [ShieldCheck, Emergency],
   Finanzkalender: [CalendarDays, Calendar],
   Kredite: [Landmark, Loans],
   Autokauf: [CarFront, Cars],
@@ -71,7 +73,15 @@ type Page = keyof typeof pages
 const groups: [string, Page[]][] = [
   [
     'Finanzen',
-    ['Übersicht', 'Haushaltsbuch', 'Variable Ausgaben', 'Vermögen', 'Spartöpfe', 'Finanzkalender'],
+    [
+      'Übersicht',
+      'Haushaltsbuch',
+      'Variable Ausgaben',
+      'Vermögen',
+      'Spartöpfe',
+      'Notgroschen',
+      'Finanzkalender',
+    ],
   ],
   ['Planung', ['Jahresplanung', 'Finanzprognose', 'Altersvorsorge', 'Szenarien', 'Kredite', 'Autokauf']],
   ['Weitere', ['Nebengewerbe', 'Einstellungen']],

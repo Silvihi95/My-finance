@@ -8,6 +8,7 @@
   --muted: #62717b;
   --line: #e4e6df;
   --sage: #376e5c;
+  --reserve-low: #a55312;
   --soft: #e6efe7;
   --wine: #953d53;
   --nav: #122739;
@@ -27,6 +28,7 @@
   --muted: #b3c2ca;
   --line: #354b59;
   --sage: #9fceb7;
+  --reserve-low: #f5ac68;
   --soft: #26483f;
   --wine: #efa4b3;
   --shadow: none;
@@ -851,6 +853,112 @@ canvas {
 .notice.tools {
   align-items: center;
   justify-content: space-between;
+}
+.reserveLow, .reserveLow button, .reserveLow small, .reserveLow strong, .reserveLow .negative {
+  color: var(--reserve-low);
+}
+.reserveFull, .reserveFull button, .reserveFull strong {
+  color: var(--sage);
+}
+.reserveProgress {
+  background: transparent;
+  border: none;
+  width: 100%;
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 8px;
+  padding: 6px 20px 16px 0;
+  text-align: left;
+  align-items: center;
+}
+.reserveProgress strong {
+  font-size: 24px;
+}
+.reserveProgress progress {
+  grid-column: 1 / -1;
+  width: 100%;
+  accent-color: currentColor;
+}
+.reserveProgress .metricArrow {
+  position: absolute;
+  right: 0;
+  top: 16px;
+}
+.reserveTable {
+  white-space: nowrap;
+}
+.reserveTable th:first-child {
+  position: sticky;
+  left: 0;
+  background: var(--paper);
+  z-index: 1;
+  text-align: left;
+  padding-right: 12px;
+}
+.reserveTable th small {
+  display: block;
+}
+.reserveTable button {
+  min-height: 44px;
+}
+.reserveLegend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+}
+.reserveTable thead th:first-child {
+  z-index: 2;
+}
+.reserveTable td {
+  padding: 4px 10px;
+}
+@media (max-width: 650px) {
+  .reserveTable, .reserveTable tbody {
+    display: block;
+  }
+  .reserveTable thead {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+  }
+  .reserveTable tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 5px;
+    padding: 12px 0;
+    border-bottom: 1px solid var(--line);
+  }
+  .reserveTable tr th:first-child, .reserveTable td {
+    position: static;
+    padding: 0;
+    border: 0;
+    white-space: normal;
+  }
+  .reserveTable td:nth-child(5) {
+    grid-area: 1 / 2;
+  }
+  .reserveTable .metricCell {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    width: 100%;
+    text-align: left;
+  }
+  .reserveTable .visuallyHidden {
+    position: static;
+    clip-path: none;
+    width: auto;
+    height: auto;
+    grid-column: 1 / -1;
+    color: var(--muted);
+    font-size: 11px;
+  }
+}
+.chartValues .link {
+  margin-left: 10px;
+  min-height: 38px;
 }
 .notice[role='alert'] p {
   color: var(--ink);

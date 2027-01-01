@@ -6,7 +6,7 @@ import {
   savingsForecast,
   type Balance,
 } from './details.ts'
-import { planningDay } from './model.ts'
+import { planningDay, netSale, saleBooked } from './model.ts'
 import { Trends, BudgetRing } from './insights.tsx'
 import { Milestones } from './goals.tsx'
 import { notice } from './contracts.tsx'
@@ -440,6 +440,9 @@ export function Dashboard() {
           className="row"
           item={['Notgroschen', snap.emergency, balanceDetail(balancePlan, snap, date, 'emergency')]}
         />
+        <button className="link" onClick={() => go('Notgroschen')}>
+          Notgroschen öffnen <ArrowRight />
+        </button>
         <MetricButton
           className="row"
           item={['Verfügbares Guthaben', snap.available, balanceDetail(balancePlan, snap, date, 'available')]}
@@ -695,7 +698,12 @@ export function Assets() {
                 (a.bank ? a.bank + ' · ' : '') +
                 (a.date > date ? 'Geplant ab ' : '') +
                 dateLabel(a.date) +
-                (a.end ? ' · Verkauf ' + dateLabel(a.end) : '') +
+                (a.end
+                  ? ' · ' +
+                    (saleBooked(a) ? 'Verkauf gebucht' : 'Verkauf · Schätzung') +
+                    ' ' +
+                    dateLabel(a.end)
+                  : '') +
                 (a.growth ? ' · ' + a.growth.toLocaleString('de-DE') + ' % p. a.' : '')
               }
               click={() =>
@@ -707,12 +715,22 @@ export function Assets() {
                   Frei <Money value={snap.freeBalances.get(a.id) ?? 0} />
                 </small>
               )}
+              {a.end && (
+                <small>
+                  Netto <Money value={netSale(a)} />
+                </small>
+              )}
               {more}
             </Row>
             {snap.shortfalls.has(a.id) && (
               <p role="alert">
                 Rücklagen übersteigen den Kontostand um <Money value={snap.shortfalls.get(a.id)!} />
               </p>
+            )}
+            {a.type !== 'Guthaben' && !a.end && (
+              <button className="link" onClick={() => edit({ kind: 'assets', item: a })}>
+                Verkauf planen
+              </button>
             )}
             {a.type === 'Guthaben' && (
               <button
@@ -747,7 +765,7 @@ export function Assets() {
   )
 }
 export function Pots() {
-  const { data } = useApp()
+  const { data, go } = useApp()
   const { pots } = data.plan
   const { snap, date, projected: isProjected } = atDate(data)
   const balancePlan = isProjected ? outlookPlan(data.plan, data.outlook) : data.plan
@@ -756,6 +774,9 @@ export function Pots() {
     <>
       <ReserveWarning snap={snap} date={date} />
       <ReserveOverview snap={snap} date={date} estimated={isProjected} />
+      <button className="link" onClick={() => go('Notgroschen')}>
+        Notgroschen öffnen <ArrowRight />
+      </button>
       <Metrics
         items={[
           ['Notgroschen', snap.emergency, balanceDetail(balancePlan, snap, date, 'emergency')],

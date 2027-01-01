@@ -107,7 +107,7 @@ export function ReserveWarning({ snap, date }: { snap: Pick<Month, 'emergencySho
   const missing = sum([...snap.emergencyShortfalls.values()], (v) => v)
   if (!missing) return null
   return (
-    <div className="notice" role="alert">
+    <div className="notice reserveLow" role="alert">
       Notgroschen · Unterdeckung {dateLabel(date)} <Money value={missing} />
     </div>
   )
@@ -205,6 +205,7 @@ function AccountDetails({
                       detail={[
                         dateLabel(entry.date),
                         entry.category,
+                        entry.status === 'Geschätzt' && 'Schätzung',
                         entry.assumption ? 'Planwert · keine Buchung' : entry.booked ? 'Gebucht' : 'Geplant',
                         name(entry.account),
                         entry.other && (entry.amount < 0 ? 'An ' : 'Von ') + name(entry.other),
