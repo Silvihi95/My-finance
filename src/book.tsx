@@ -4,12 +4,14 @@ import { Download, Search } from 'lucide-react'
 import { month, shift, today, newPayment, newJob } from './model.ts'
 import { business, ledger, outlookPlan, monthRows, occurrence, paymentAmount, isBooked } from './finance.ts'
 import { MonthReview } from './monthly.tsx'
+import { useAccountDetails, ForecastWarnings } from './accounts.tsx'
 import { BudgetRing } from './insights.tsx'
 import { notice } from './contracts.tsx'
 import { potRate } from './savings.ts'
 import { download } from './storage.ts'
 import {
   Add,
+  bookingEditor,
   Metrics,
   Money,
   Section,
@@ -29,16 +31,18 @@ import { allocation, fundingAccount, fundingLabels, wealthTitle } from './fundin
 export function Book() {
   const { data, edit, update } = useApp()
   const [m, set] = useState(planMonth(data))
+  const details = useAccountDetails(m)
   const [search, find] = useState('')
   const [account, selectAccount] = useState('')
   const [type, filter] = useState('Alle')
   const book = ledger(data.plan)
   const b = monthRows(outlookPlan(data.plan, data.outlook), [m])[0]
   const snap = book.snapshot(today())
+  const active = new Map(book.payments.map((p) => [p.id, p]))
   const list = data.plan.payments
     .filter(
       (p) =>
-        occurrence(p, m) >= data.startDate &&
+        occurrence(active.get(p.id) ?? p, m) >= data.startDate &&
         (type === 'Alle' || p.type === type) &&
         (!account ||
           (account === 'unassigned'
@@ -69,6 +73,8 @@ export function Book() {
           item={{ ...newPayment(), date: m === month(data.startDate) ? data.startDate : m + '-01' }}
         />
       </div>
+      {details.dialog}
+      <ForecastWarnings rows={[b]} />
       <Metrics
         items={[
           ['Einnahmen', b.income],
@@ -84,12 +90,23 @@ export function Book() {
           ...(b.known
             ? ([
                 [b.estimated ? 'Ersparnisse · Prognose' : 'Ersparnisse · Monatsende', b.savings],
-                [b.estimated ? 'Kontostand · Prognose' : 'Kontostand · Monatsende', b.cash],
-              ] as [string, number][])
+                [
+                  b.estimated ? 'Kontostand · Prognose' : 'Kontostand · Monatsende',
+                  b.cash,
+                  () => details.show(null),
+                ],
+              ] as [string, number, (() => void)?][])
             : []),
           ...data.plan.assets
             .filter((a) => a.type === 'Guthaben' && b.balances.has(a.id))
-            .map((a) => [a.name + ' · Monatsende', b.balances.get(a.id)!] as [string, number]),
+            .map(
+              (a) =>
+                [a.name + ' · Monatsende', b.balances.get(a.id)!, () => details.show(a)] as [
+                  string,
+                  number,
+                  () => void,
+                ],
+            ),
         ]}
       />
       {!b.known && <p>Für diesen Monat fehlen historische Kontostände.</p>}
@@ -147,6 +164,7 @@ export function Book() {
                 dateLabel(occurrence(p, m)),
                 p.end && 'bis ' + dateLabel(p.end),
                 p.status,
+                !active.has(p.id) && 'Bereits über die Gehaltsserie verbucht',
                 isBooked(p, occurrence(p, m)) ? 'Gebucht' : 'Geplant',
                 p.funding.length
                   ? fundingLabels.Kredit
@@ -276,19 +294,10 @@ export function MonthEvents({
     .filter((e) => status === 'Alle' || status === e.status || status === (e.booked ? 'Gebucht' : 'Geplant'))
   const pots =
     status === 'Alle' || status === 'Geplant' || status === 'Erwartet'
-      ? plan.pots.filter((p) => potRate(p, m) > 0 || p.changes.some((c) => month(c.date) === m))
+      ? book.plannedPots(m).filter((p) => potRate(p, m) > 0 || p.changes.some((c) => month(c.date) === m))
       : []
   function change(e: (typeof list)[number]) {
-    const p = plan.payments.find((p) => p.id === e.id)
-    const l = plan.loans.find((l) => l.id === e.id)
-    const j = plan.jobs.find((j) => j.id === e.id)
-    const a = plan.assets.find((a) => a.id === e.id)
-    const r = plan.retirement.find((r) => r.id === e.id)
-    if (p) edit({ kind: 'payments', item: p, occurrence: p.interval === 'Einmalig' ? undefined : e.date })
-    else if (l) edit({ kind: 'loans', item: l })
-    else if (j) edit({ kind: 'jobs', item: j })
-    else if (a) edit({ kind: 'assets', item: a })
-    else if (r) edit({ kind: 'retirement', item: r })
+    edit(bookingEditor(plan, e.id, e.date))
   }
   function pay(id: string, date: string) {
     const rows = book.loans.find((x) => x.loan.id === id)!.rows
@@ -356,7 +365,7 @@ export function MonthEvents({
                 Bis hier verbuchen
               </button>
             )}
-          {e.source === 'payment' && !e.booked && (
+          {e.source === 'payment' && !e.booked && plan.payments.some((p) => p.id === e.id) && (
             <div className="tools">
               {e.status !== 'Bestätigt' && (
                 <button

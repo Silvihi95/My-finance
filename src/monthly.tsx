@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { today, month, shift, round, categories, newPayment, type Plan, type Asset } from './model.ts'
 import { ledger } from './finance.ts'
 import { wealthTitle } from './funding.ts'
-import { Section, Money, Row, Modal, Metrics, useApp, dateLabel, periodLabel } from './ui.tsx'
+import { Section, Money, Row, Modal, Metrics, useApp, dateLabel, periodLabel, bookingEditor } from './ui.tsx'
 
 export function Reconcile({ account, at, close }: { account: Asset; at: string; close: () => void }) {
   const { data, update } = useApp()
@@ -229,18 +229,7 @@ export function MonthReview({ m, book }: { m: string; book: ReturnType<typeof le
             title={e.name}
             detail={dateLabel(e.date)}
             amount={e.flow || e.amount}
-            click={
-              e.source === 'payment'
-                ? () => {
-                    const p = plan.payments.find((p) => p.id === e.id)!
-                    edit({
-                      kind: 'payments',
-                      item: p,
-                      occurrence: p.interval === 'Einmalig' ? undefined : e.date,
-                    })
-                  }
-                : undefined
-            }
+            click={() => edit(bookingEditor(plan, e.id, e.date))}
           />
         ))}
         {m <= current && (

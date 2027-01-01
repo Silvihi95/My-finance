@@ -40,6 +40,10 @@ Die Diagramme beginnen standardmäßig im Planungsmonat und reichen über zwölf
 
 ## Konten, Sparraten und Rücklagen
 
+Ein Tipp auf einen Kontostand öffnet die Monatsrechnung. Der Anfangsbestand und die einzelnen Zu- und Abgänge ergeben den Monatsendbestand. Eine Buchung lässt sich direkt aus der Liste bearbeiten. Bei Serien kannst du den einzelnen Termin ändern oder die gesamte Serie bearbeiten. Ein bestätigter Kontostandsabgleich setzt den Bankstand am Ende des Tages. Offene Termine bis zum Abgleich werden zur Prüfung markiert.
+
+Ein einzelnes Gehalt mit gleichem Namen und Konto ersetzt den passenden Serientermin im selben Monat. Unter **Gehaltsserie ersetzen** kannst du eine abweichend benannte Serie wählen. Für eine unabhängige Zahlung wähle **Zusätzliches Gehalt neben der Monatsserie**. Bei mehrdeutigen Gehaltszahlungen und fehlenden Kontozuordnungen zeigt die App einen Hinweis.
+
 Unter **Vermögen → Ohne Zuordnung** kannst du einzelne Einträge oder mehrere gleichzeitig einem bestehenden Konto zuordnen. Bei wiederkehrenden Buchungen gilt die Auswahl für die gesamte Serie. Ohne Konto bleiben Einnahmen und Ausgaben im Haushaltsbuch und im Monatsbudget. Sie verändern weder vorhandene Kontostände noch das Vermögen. Das **Standard-Girokonto** unter Einstellungen wird bei neuen Einnahmen, Ausgaben und Sparraten vorausgewählt.
 
 Der Anfangsbestand umfasst alle früheren Termine. Ein Kontostandsabgleich setzt den Bankstand am Ende des gewählten Tages fest. Nachträglich zugeordnete Buchungen bis zu diesem Tag ändern diesen Stand nicht. Sparraten benötigen ein Quell- und ein Zielkonto. Bei einem Spartopf auf demselben Konto wird der Betrag dort reserviert. Freies Monatsbudget bleibt ein Planwert.

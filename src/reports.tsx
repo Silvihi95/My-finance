@@ -3,6 +3,7 @@ import { useState } from 'react'
 import { month, shift, sum } from './model.ts'
 import { monthRows, planForecast, outlookPlan } from './finance.ts'
 import { wealthTitle } from './funding.ts'
+import { useAccountDetails, ForecastWarnings } from './accounts.tsx'
 import { Money, Metrics, Section, Chart, PeriodSwitch, periodLabel, useApp, Row } from './ui.tsx'
 
 const fields = [
@@ -29,6 +30,7 @@ export function Reports() {
       : [period]
   const rows = monthRows(outlookPlan(data.plan, data.outlook), months)
   const last = rows.at(-1)!
+  const details = useAccountDetails(month(last.date))
   const has = (field: string) => chosen.includes(field)
   const metrics: [string, number][] = []
   if (has(fields[0])) {
@@ -79,6 +81,8 @@ export function Reports() {
         ))}
       </div>
       <article className="report">
+        {details.dialog}
+        <ForecastWarnings rows={rows} />
         <h2>MyFinance · {periodLabel(period)}</h2>
         <p>
           Monatsbudget und Endstände.{' '}
@@ -91,7 +95,13 @@ export function Reports() {
             {data.plan.assets
               .filter((a) => a.type === 'Guthaben' && last.balances.has(a.id))
               .map((a) => (
-                <Row key={a.id} title={a.name} amount={last.balances.get(a.id)} detail={a.accountType} />
+                <Row
+                  key={a.id}
+                  title={a.name}
+                  amount={last.balances.get(a.id)}
+                  detail={a.accountType}
+                  click={() => details.show(a)}
+                />
               ))}
           </Section>
         )}

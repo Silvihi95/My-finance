@@ -4,6 +4,7 @@ import { Milestones } from './goals.tsx'
 import { notice } from './contracts.tsx'
 import { Reconcile } from './monthly.tsx'
 import { UnassignedBookings } from './unassigned.tsx'
+import { ForecastWarnings, useAccountDetails } from './accounts.tsx'
 import { wealthTitle } from './funding.ts'
 import { potRate } from './savings.ts'
 import { useState, type ReactNode } from 'react'
@@ -41,7 +42,7 @@ import {
   newAsset,
   type Pot,
 } from './model.ts'
-import { ledger, targetDate, atDate, monthTimeline, outlookPlan, planForecast } from './finance.ts'
+import { ledger, targetDate, atDate, monthTimeline, outlookPlan, planForecast, isSalary } from './finance.ts'
 import { Section, Modal, Empty, Row, Money, Add, dateLabel, useApp, more, Metrics } from './ui.tsx'
 
 const icons: Record<string, typeof House> = {
@@ -159,6 +160,7 @@ export function Dashboard() {
   const book = ledger(projectedPlan)
   const now = planningDay(data)
   const { snap, date, known } = atDate(data)
+  const details = useAccountDetails(month(date))
   const timeline = monthTimeline(
     projectedPlan,
     Array.from({ length: 12 }, (_, i) => month(shift(now, i))),
@@ -169,7 +171,13 @@ export function Dashboard() {
     .flat()
     .filter((e) => e.date >= now && !e.booked)
   const bonuses = due
-    .filter((e) => e.flow > 0 && e.category !== 'Rente' && (e.interval !== 'Monatlich' || e.source === 'job'))
+    .filter(
+      (e) =>
+        e.flow > 0 &&
+        e.category !== 'Rente' &&
+        (!isSalary(e) || e.additionalSalary) &&
+        (e.interval !== 'Monatlich' || e.source === 'job'),
+    )
     .slice(0, 4)
   const deadlines = plan.payments
     .filter((p) => notice(p, now) >= now && notice(p, now) <= shift(now, 3))
@@ -219,7 +227,7 @@ export function Dashboard() {
               ['Offene Kredite', snap.debt, Landmark, 'Kredite'],
             ] as const
           ).map(([label, v, Icon, page]) => (
-            <button key={label} onClick={() => go(page)}>
+            <button key={label} onClick={() => (label === 'Guthaben' ? details.show(null) : go(page))}>
               <small>
                 <Icon />
                 {label}
@@ -288,7 +296,7 @@ export function Dashboard() {
                 .join(' · ')}
               amount={snap.balances.get(a.id)}
               icon={<AccountIcon asset={a} />}
-              click={() => go('Vermögen')}
+              click={() => details.show(a)}
             />
           ))}
         <UnassignedBookings />
@@ -439,6 +447,8 @@ export function Dashboard() {
   return (
     <>
       <Valuation />
+      <ForecastWarnings rows={timeline.rows} />
+      {details.dialog}
       <div className="overview">
         {data.dashboard
           .filter((section) => !data.hidden.includes(section))
@@ -524,6 +534,7 @@ export function Assets() {
   const [account, setAccount] = useState<Asset>()
   const { plan } = data
   const { snap, date, known } = atDate(data)
+  const details = useAccountDetails(month(date))
   const now = date
   const stock = sum(
     plan.assets.filter(
@@ -537,6 +548,8 @@ export function Assets() {
   return (
     <>
       <Valuation />
+      {details.dialog}
+      <ForecastWarnings rows={[planForecast(data, 1)[0]]} />
       {!known && <p>Am gewählten Stichtag ist noch kein Anfangsbestand erfasst.</p>}
       {known && (
         <Metrics
@@ -547,7 +560,7 @@ export function Assets() {
             ['Vorsorgevermögen', snap.pensionCapital],
             ['Aktien', stock],
             ['Sonstige Anlagen', snap.assets - stock],
-            ['Guthaben', snap.cash],
+            ['Guthaben', snap.cash, () => details.show(null)],
             ['Offene Kredite', -snap.debt],
           ]}
         />
@@ -586,7 +599,7 @@ export function Assets() {
                 (a.end ? ' · Verkauf ' + dateLabel(a.end) : '') +
                 (a.growth ? ' · ' + a.growth.toLocaleString('de-DE') + ' % p. a.' : '')
               }
-              click={() => edit({ kind: 'assets', item: a })}
+              click={() => (a.type === 'Guthaben' ? details.show(a) : edit({ kind: 'assets', item: a }))}
             >
               {a.type === 'Guthaben' && snap.balances.get(a.id) !== snap.freeBalances.get(a.id) && (
                 <small>

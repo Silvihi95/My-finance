@@ -17,6 +17,7 @@ import {
 import { monthsToAge } from './retirement.ts'
 import { Profile } from './pension.tsx'
 import { planForecast, contribution } from './finance.ts'
+import { useAccountDetails, ForecastWarnings } from './accounts.tsx'
 import {
   Add,
   Chart,
@@ -52,9 +53,19 @@ const fields = {
   burden: 'Belastung im Monat',
 }
 type Key = keyof typeof fields
-function Duration({ value, set, plan }: { value: number; set: (n: number) => void; plan: Plan }) {
+function Duration({
+  value,
+  set,
+  plan,
+  current = false,
+}: {
+  value: number
+  set: (n: number) => void
+  plan: Plan
+  current?: boolean
+}) {
   const { data } = useApp()
-  const offset = index(planningDay(data)) - index(today())
+  const offset = index(planningDay(current ? { ...data, asOf: '' } : data)) - index(today())
   return (
     <label className="duration">
       Monate · 1 bis 1440
@@ -75,12 +86,13 @@ function Duration({ value, set, plan }: { value: number; set: (n: number) => voi
 export function Forecast() {
   const { data, update } = useApp()
   const [n, set] = useState(24)
-  const rows = planForecast(data, n || 1)
+  const rows = planForecast({ ...data, asOf: '' }, n || 1)
   const last = rows.at(-1)!
+  const details = useAccountDetails(month(last.date))
   return (
     <>
       <div className="tools">
-        <Duration value={n} set={set} plan={data.plan} />
+        <Duration value={n} set={set} plan={data.plan} current />
         <label>
           Prognoseumfang
           <select
@@ -95,20 +107,35 @@ export function Forecast() {
         <small>Bis {dateLabel(last.date)}</small>
       </div>
       <p>
-        Die Schätzung beginnt im Planungsmonat und enthält offene, erwartete und hypothetische Zahlungen.
-        Rücklagen sind Teil des Guthabens.
+        Die Schätzung beginnt im aktuellen Monat oder am späteren Planungsbeginn. Rücklagen sind Teil des
+        Guthabens.
       </p>
+      <ForecastWarnings rows={rows} />
+      {details.dialog}
       <Metrics
         items={[
           ['Gesamtvermögen', last.gross],
           ['Nettovermögen', last.net],
-          ['Guthaben', last.cash],
+          ['Guthaben', last.cash, () => details.show(null)],
           ['Verfügbar', last.available],
           ['Vorsorgevermögen', last.pensionCapital],
           ['Schulden', -last.debt],
           ['Rücklagen', last.reserve],
         ]}
       />
+      <Section title="Kontostände" tools={<small>{dateLabel(last.date)}</small>}>
+        {data.plan.assets
+          .filter((a) => last.balances.has(a.id))
+          .map((a) => (
+            <Row
+              key={a.id}
+              title={a.name}
+              detail={a.bank || a.accountType}
+              amount={last.balances.get(a.id)}
+              click={() => details.show(a)}
+            />
+          ))}
+      </Section>
       <Section title="Vermögensentwicklung">
         <Chart
           estimated={rows.map((r) => r.estimated)}

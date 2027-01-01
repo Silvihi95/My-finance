@@ -301,6 +301,8 @@ export const payment = z
     contract: contract.optional(),
     correction: z.object({ before: z.number(), after: z.number() }).optional(),
     original: account,
+    originalDate: date.optional(),
+    additionalSalary: z.boolean().optional(),
     planned: money.optional(),
     funding: z.array(funding).default([]),
   })

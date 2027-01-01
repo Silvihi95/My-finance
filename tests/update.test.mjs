@@ -36,6 +36,120 @@ const plan = () => {
   ]
   return p
 }
+test('Monthly account statements reconcile independent salaries, overrides, purchases and transfers', () => {
+  const p = plan()
+  const [giro, savings] = p.assets
+  const a = pay(3000, 'Einnahme', {
+    name: 'Arbeitgeber A',
+    category: 'Gehalt',
+    account: giro.id,
+    changes: [{ date: date(2), monthly: 3200 }],
+  })
+  const b = pay(700, 'Einnahme', { name: 'Arbeitgeber B', category: 'Gehalt', account: giro.id })
+  const saving = pay(400, 'Rücklage', { account: giro.id, destination: savings.id })
+  p.payments = [
+    a,
+    b,
+    saving,
+    pay(1200, 'Ausgabe', { name: 'Miete', account: giro.id }),
+    pay(2750, 'Einnahme', {
+      name: a.name,
+      category: 'Gehalt',
+      account: giro.id,
+      interval: 'Einmalig',
+      booked: true,
+    }),
+    pay(325, 'Rücklage', {
+      date: date(1),
+      original: saving.id,
+      originalDate: date(1),
+      planned: 400,
+      account: giro.id,
+      destination: savings.id,
+      interval: 'Einmalig',
+    }),
+    pay(600, 'Ausgabe', {
+      date: date(1),
+      interval: 'Einmalig',
+      funding: [{ type: 'Sparguthaben', account: savings.id }],
+    }),
+    pay(80, 'Umbuchung', { date: date(2), interval: 'Einmalig', account: savings.id, destination: giro.id }),
+    pay(250, 'Einnahme', {
+      date: date(2),
+      interval: 'Einmalig',
+      category: 'Gehalt',
+      account: giro.id,
+      name: a.name,
+      additionalSalary: true,
+    }),
+    pay(99, 'Ausgabe', { name: 'Ohne Konto', interval: 'Einmalig', date: date(1) }),
+  ]
+  const original = structuredClone(p)
+  const rows = monthRows(p, [now, date(1), date(2)].map(month))
+  assert.deepEqual(
+    rows.map((r) => r.income),
+    [3450, 3700, 4150],
+  )
+  assert.deepEqual(
+    rows.map((r) => r.saving),
+    [400, 325, 400],
+  )
+  assert.deepEqual(
+    rows.map((r) => r.balances.get(giro.id)),
+    [6850, 9025, 11655],
+  )
+  assert.deepEqual(
+    rows.map((r) => r.balances.get(savings.id)),
+    [1400, 1125, 1445],
+  )
+  assert.equal(rows[0].paid.income, 2750)
+  assert.equal(rows[1].warnings.length, 1)
+  assert.match(rows[1].warnings[0], /Ohne Konto/)
+  for (const [i, row] of rows.entries()) {
+    for (const account of p.assets) {
+      const start = row.openingBalances.get(account.id)
+      const changes = row.movements.filter((entry) => entry.account === account.id)
+      assert.equal(start, i ? rows[i - 1].balances.get(account.id) : account.amount)
+      assert.equal(
+        start + changes.reduce((value, entry) => value + entry.amount, 0),
+        row.balances.get(account.id),
+      )
+    }
+  }
+  assert.deepEqual(p, original)
+})
+test('A booked salary stays in the account when a matching single entry is still open', () => {
+  const p = plan()
+  const account = p.assets[0].id
+  const regular = pay(3000, 'Einnahme', { name: 'Gehalt', account, bookedUntil: now })
+  const single = pay(2500, 'Einnahme', { name: 'Gehalt', account, interval: 'Einmalig' })
+  p.payments = [regular, single]
+  assert.equal(ledger(p).snapshot(now).cash, 9000)
+  assert.equal(forecast(p, 1)[0].cash, 9000)
+  single.booked = true
+  assert.equal(ledger(p).snapshot(now).cash, 8500)
+  single.additionalSalary = true
+  assert.equal(ledger(p).snapshot(now).cash, 11500)
+})
+test('A confirmed bank balance prevents replay of earlier open income in the next forecast', () => {
+  const p = plan()
+  const [giro] = p.assets
+  p.payments = [
+    pay(2000, 'Einnahme', { account: giro.id, name: 'Gehalt', category: 'Gehalt' }),
+    pay(2000, 'Abgleich', {
+      account: giro.id,
+      interval: 'Einmalig',
+      booked: true,
+      correction: { before: 5000, after: 7000 },
+    }),
+  ]
+  const rows = forecast(p, 2)
+  assert.equal(rows[0].balances.get(giro.id), 7000)
+  assert.equal(rows[1].balances.get(giro.id), 9000)
+  assert.equal(rows[0].movements.length, 1)
+  assert.equal(rows[0].movements[0].group, 'Kontostandsabgleich')
+  assert.match(rows[0].warnings[0], /Kontostandsabgleich/)
+})
 test('Unassigned payments affect the budget only, with zero, one or several accounts', () => {
   for (const count of [0, 1, 2]) {
     const p = plan()

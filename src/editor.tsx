@@ -30,7 +30,15 @@ import {
   type Job,
 } from './model.ts'
 import { schedule, carCosts } from './loans.ts'
-import { share, isBooked, paymentAmount, checkFunding } from './finance.ts'
+import {
+  share,
+  isBooked,
+  paymentAmount,
+  checkFunding,
+  salarySeries,
+  isSalary,
+  occurrence as dueDate,
+} from './finance.ts'
 import { potRate } from './savings.ts'
 import { checkLinks } from './storage.ts'
 import { FundingEditor } from './fundingEditor.tsx'
@@ -63,6 +71,7 @@ export function EditorDialog({ editor, close }: { editor: Editor; close: () => v
       ...original,
       contract: undefined,
       original: original.id,
+      originalDate: date,
       planned: paymentAmount(original, date.slice(0, 7)),
       date,
       amount,
@@ -312,6 +321,12 @@ export function EditorDialog({ editor, close }: { editor: Editor; close: () => v
     s = draft as Pot,
     buy = draft as Purchase
   const accounts = plan.assets.filter((a) => a.type === 'Guthaben')
+  const salaryChoices =
+    kind === 'payments' && isSalary(p) && p.interval === 'Einmalig' && !p.original && !p.additionalSalary
+      ? plan.payments.filter(
+          (x) => isSalary(x) && x.interval !== 'Einmalig' && dueDate(x, p.date.slice(0, 7)),
+        )
+      : []
   function allocations(list: Payment['shares'], setList: (list: Payment['shares']) => void, title: string) {
     return (
       <div className="wide fields extra">
@@ -502,11 +517,50 @@ export function EditorDialog({ editor, close }: { editor: Editor; close: () => v
                   ) : (
                     field('date', 'Erste Fälligkeit', 'date')
                   )}
-                  {!single && field('interval', 'Wiederholung', [...intervals, 'Individuell'])}
+                  {!single && !p.original && field('interval', 'Wiederholung', [...intervals, 'Individuell'])}
                   {p.interval === 'Individuell' && field('intervalMonths', 'Intervall (Monate)', 'integer')}
                   {p.interval !== 'Einmalig' && field('end', 'Ende (optional)', 'optional')}
                   {p.skipped.length > 0 && <p>Ausgenommene Termine · {p.skipped.join(', ')}</p>}
                   {field('status', 'Status', ['Bestätigt', 'Erwartet', 'Geschätzt', 'Hypothetisch'])}
+                  {isSalary(p) && p.interval === 'Einmalig' && !p.original && (
+                    <>
+                      {field('additionalSalary', 'Zusätzliches Gehalt neben der Monatsserie', 'checkbox')}
+                      {salarySeries(plan.payments, p).length === 1 && (
+                        <p className="wide">
+                          Diese Zahlung ersetzt das gleichnamige Gehalt auf diesem Konto für diesen Monat.
+                        </p>
+                      )}
+                      {salaryChoices.length > 0 && (
+                        <label className="wide">
+                          Gehaltsserie ersetzen
+                          <select
+                            value=""
+                            onChange={(e) => {
+                              const series = plan.payments.find((x) => x.id === e.target.value)
+                              if (series)
+                                set({
+                                  ...p,
+                                  original: series.id,
+                                  originalDate: dueDate(series, p.date.slice(0, 7)),
+                                })
+                            }}
+                          >
+                            <option value="">Automatisch nach Name und Konto</option>
+                            {salaryChoices.map((x) => (
+                              <option key={x.id} value={x.id}>
+                                {x.name} · {accounts.find((a) => a.id === x.account)?.name}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                      )}
+                    </>
+                  )}
+                  {p.original && !single && (
+                    <p className="wide">
+                      Ersetzt einen Termin der Serie {plan.payments.find((x) => x.id === p.original)?.name}
+                    </p>
+                  )}
                   {p.type === 'Ausgabe' && p.interval === 'Einmalig' && (
                     <FundingEditor payment={p} plan={plan} change={set} />
                   )}

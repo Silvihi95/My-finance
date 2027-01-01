@@ -641,6 +641,10 @@ canvas {
   align-items: center;
   justify-content: space-between;
 }
+.notice[role='alert'] p {
+  color: var(--ink);
+  margin-top: 4px;
+}
 label {
   display: flex;
   flex-direction: column;
@@ -827,6 +831,44 @@ dialog form {
   padding: 22px 24px;
   display: grid;
   gap: 19px;
+}
+.accountDetails {
+  padding: 18px 24px;
+  overflow-wrap: anywhere;
+}
+.accountDetails .pager {
+  margin-bottom: 16px;
+}
+.accountDetails h3,
+.balanceTotal {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0;
+  padding: 12px 0;
+  font-size: 14px;
+}
+.accountDetails h3 {
+  border-bottom: 1px solid var(--line);
+}
+.balanceTotal {
+  padding: 16px;
+  background: var(--soft);
+  border-radius: 12px;
+  font-weight: 650;
+  margin: 12px 0;
+}
+.accountDetails .row {
+  min-height: 48px;
+}
+@media (max-width: 600px) {
+  .accountDetails {
+    padding: 14px;
+  }
+  .accountDetails .row {
+    gap: 7px;
+  }
 }
 .assignmentActions {
   display: grid;

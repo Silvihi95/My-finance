@@ -24,6 +24,15 @@ export type Kind =
   | 'cars'
   | 'purchases'
 export type Editor = { kind: Kind; item: Entry; scenario?: string; occurrence?: string }
+export function bookingEditor(plan: Plan, id: string, date: string): Editor | undefined {
+  const payment = plan.payments.find((entry) => entry.id === id)
+  if (payment)
+    return { kind: 'payments', item: payment, occurrence: payment.interval === 'Einmalig' ? undefined : date }
+  for (const kind of ['pots', 'loans', 'jobs', 'assets', 'retirement'] as const) {
+    const item = plan[kind].find((entry) => entry.id === id)
+    if (item) return { kind, item }
+  }
+}
 export const titles = {
   goals: 'Meilensteine',
   purchases: 'Anschaffungen',
@@ -49,7 +58,7 @@ export const labels = {
 export const context = createContext<{
   data: Data
   update: (d: Data) => void
-  edit: (e: Editor) => void
+  edit: (e: Editor | undefined) => void
   go: (page: string) => void
   examples: () => void
   selectScenario: (id: string) => void
@@ -117,17 +126,28 @@ export function Section({
     </section>
   )
 }
-export function Metrics({ items }: { items: [string, number][] }) {
+export function Metrics({ items }: { items: [string, number, (() => void)?][] }) {
   return (
     <div className="metrics">
-      {items.map(([label, value]) => (
-        <div key={label} className="card">
-          <small>{label}</small>
-          <strong>
-            <Money value={value} />
-          </strong>
-        </div>
-      ))}
+      {items.map(([label, value, click]) => {
+        const content = (
+          <>
+            <small>{label}</small>
+            <strong>
+              <Money value={value} />
+            </strong>
+          </>
+        )
+        return click ? (
+          <button key={label} className="card" onClick={click}>
+            {content}
+          </button>
+        ) : (
+          <div key={label} className="card">
+            {content}
+          </div>
+        )
+      })}
     </div>
   )
 }

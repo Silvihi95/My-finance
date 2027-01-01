@@ -5,12 +5,14 @@ import { monthRows, ledger, outlookPlan } from './finance.ts'
 import { Section, Row, Chart, Metrics, Money, Pager, Add, useApp, periodLabel } from './ui.tsx'
 import { MonthEvents } from './book.tsx'
 import { wealthTitle } from './funding.ts'
+import { useAccountDetails, ForecastWarnings } from './accounts.tsx'
 
 export function Year() {
   const { data } = useApp()
   const now = planningDay(data)
   const [year, setYear] = useState(now.slice(0, 4))
   const [selected, select] = useState(month(now))
+  const details = useAccountDetails(selected)
   const [selectedAccount, choose] = useState('')
   const [compareYears, enableComparison] = useState(false)
   const [reference, compare] = useState(String(Number(year) + 1))
@@ -117,9 +119,13 @@ export function Year() {
             : []),
           ...(rows.at(-1)!.known
             ? ([
-                ['Guthaben im Dezember', rows.at(-1)!.cash],
+                [
+                  'Guthaben im Dezember',
+                  rows.at(-1)!.cash,
+                  () => details.show(null, month(rows.at(-1)!.date)),
+                ],
                 ['Nettovermögen im Dezember', rows.at(-1)!.net],
-              ] as [string, number][])
+              ] as [string, number, (() => void)?][])
             : []),
         ]}
       />
@@ -192,6 +198,19 @@ export function Year() {
           />
         }
       >
+        {details.dialog}
+        <ForecastWarnings rows={rows} />
+        {accountList
+          .filter((a) => !selectedAccount || a.id === selectedAccount)
+          .map((a) => (
+            <Row
+              key={a.id}
+              title={a.name}
+              detail="Monatsendbestand"
+              amount={rows.find((r) => month(r.date) === selected)?.balances.get(a.id)}
+              click={() => details.show(a)}
+            />
+          ))}
         <MonthEvents book={book} m={selected} />
       </Section>
       <label className="check">

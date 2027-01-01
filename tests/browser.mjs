@@ -1,6 +1,7 @@
 import { chromium, webkit, devices } from 'playwright-core'
 import { preview } from 'vite'
 import { checkDashboard } from './dashboard.mjs'
+import { checkAccounts } from './accounts.mjs'
 import { strict as assert } from 'node:assert'
 import { existsSync, mkdirSync, readFileSync } from 'node:fs'
 let updated = false
@@ -57,6 +58,7 @@ try {
   mkdirSync('test-results', { recursive: true })
   await page.goto(url)
   await checkDashboard(browser, url)
+  await checkAccounts(browser, url)
   const migration = await browser.newPage({ ...devices['iPhone 15 Pro'], locale: 'de-DE' })
   await migration.goto(url)
   await migration.getByRole('button', { name: 'Neue Buchung' }).waitFor()
@@ -392,7 +394,9 @@ try {
   assert.ok(!(await page.locator('main').innerText()).match(/\d,\d\d\s*€/))
   await nav('Vermögen')
   await page.getByText('Girokonto', { exact: true }).first().click()
+  await click('Konto bearbeiten')
   assert.equal(await page.getByLabel('Anfangsbestand (€)').getAttribute('type'), 'password')
+  await page.keyboard.press('Escape')
   await page.keyboard.press('Escape')
   await click('Beträge anzeigen')
   await nav('Vermögen')

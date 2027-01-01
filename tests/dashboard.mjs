@@ -88,26 +88,31 @@ const net = [17800, 15300, 15300, 15300, 15300, 15300, 15900, 15900, 15900, 1590
 const savings = a.map((n, i) => n + b[i])
 const eur = (amount) => new Intl.NumberFormat('de-DE', { style: 'currency', currency: 'EUR' }).format(amount)
 
+export async function openTestPlan(page, url, data) {
+  await page.clock.setFixedTime(new Date('2027-01-01T10:00:00Z'))
+  await page.goto(url)
+  await page.getByRole('button', { name: 'Neue Buchung' }).waitFor()
+  await page.evaluate(async (data) => {
+    const db = await new Promise((resolve) => {
+      const request = indexedDB.open('MyFinance')
+      request.onsuccess = () => resolve(request.result)
+    })
+    await new Promise((resolve, reject) => {
+      const tx = db.transaction('local', 'readwrite')
+      tx.objectStore('local').put(data, 'data')
+      tx.oncomplete = resolve
+      tx.onabort = () => reject(tx.error)
+    })
+    db.close()
+  }, data)
+  await page.reload()
+  await page.getByRole('button', { name: 'Neue Buchung' }).waitFor()
+}
+
 export async function checkDashboard(browser, url) {
   const page = await browser.newPage({ locale: 'de-DE', timezoneId: 'Europe/Berlin' })
   try {
-    await page.clock.setFixedTime(new Date('2027-01-01T10:00:00Z'))
-    await page.goto(url)
-    await page.getByRole('button', { name: 'Neue Buchung' }).waitFor()
-    await page.evaluate(async (data) => {
-      const db = await new Promise((resolve) => {
-        const request = indexedDB.open('MyFinance')
-        request.onsuccess = () => resolve(request.result)
-      })
-      await new Promise((resolve, reject) => {
-        const tx = db.transaction('local', 'readwrite')
-        tx.objectStore('local').put(data, 'data')
-        tx.oncomplete = resolve
-        tx.onabort = () => reject(tx.error)
-      })
-      db.close()
-    }, fixture())
-    await page.reload()
+    await openTestPlan(page, url, fixture())
     const chart = page.getByRole('slider', { name: 'Diagrammzeitpunkt' })
     const values = page.locator('.chartValues')
     const select = page.getByLabel('Diagramm', { exact: true })
