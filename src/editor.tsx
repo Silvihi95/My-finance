@@ -210,6 +210,8 @@ export function EditorDialog({ editor, close }: { editor: Editor; close: () => v
         const p = next as Payment
         if (key === 'type' || key === 'allocation') p.destination = ''
         if (key === 'type') {
+          p.variableCategory = undefined
+          p.variableTransfer = undefined
           p.pot = ''
           p.shares = []
           p.fee = 0
@@ -230,7 +232,7 @@ export function EditorDialog({ editor, close }: { editor: Editor; close: () => v
           p.contract = undefined
           p.end = ''
           p.changes = []
-        }
+        } else p.variableTransfer = undefined
       }
       if (kind === 'jobs' && (next as Job).date > today()) (next as Job).open = true
       if (kind === 'assets' && key === 'booked' && !v) (next as Asset).bookedUntil = ''
@@ -489,9 +491,45 @@ export function EditorDialog({ editor, close }: { editor: Editor; close: () => v
                     'Entnahme',
                     'Wertpapierkauf',
                   ])}
-                  {field('category', 'Kategorie', [
-                    ...new Set([...categories, ...data.categories, p.category]),
-                  ])}
+                  {!p.variableCategory &&
+                    field('category', 'Kategorie', [
+                      ...new Set([...categories, ...data.categories, p.category]),
+                    ])}
+                  {p.type === 'Ausgabe' && (
+                    <label>
+                      Freizeit & Konsum
+                      <select
+                        value={p.variableCategory ?? ''}
+                        onChange={(e) =>
+                          set({
+                            ...p,
+                            variableCategory: e.target.value || undefined,
+                            fixed: e.target.value ? false : p.fixed,
+                          })
+                        }
+                      >
+                        <option value="">Ohne Zuordnung</option>
+                        {plan.spending.categories
+                          .filter((c) => !c.archived || c.id === p.variableCategory)
+                          .map((c) => (
+                            <option key={c.id} value={c.id}>
+                              {c.name}
+                              {c.archived && ' · Archiv'}
+                            </option>
+                          ))}
+                      </select>
+                    </label>
+                  )}
+                  {p.variableTransfer && (
+                    <label className="check">
+                      <input
+                        type="checkbox"
+                        checked
+                        onChange={() => set({ ...p, variableTransfer: undefined })}
+                      />
+                      Aus Restbudget übertragen
+                    </label>
+                  )}
                   {field('amount', 'Betrag (€)')}
                   <label className="check">
                     <input
@@ -573,7 +611,8 @@ export function EditorDialog({ editor, close }: { editor: Editor; close: () => v
                           ? 'Von Konto'
                           : 'Konto',
                       accounts,
-                      p.funding.length > 0 ||
+                      Boolean(p.variableCategory) ||
+                        p.funding.length > 0 ||
                         ['Umbuchung', 'Wertpapierkauf', 'Rücklage', 'Entnahme'].includes(p.type),
                     )}
                   {(['Rücklage', 'Entnahme'].includes(p.type) ||
@@ -723,7 +762,8 @@ export function EditorDialog({ editor, close }: { editor: Editor; close: () => v
                           </label>
                         </div>
                       )}
-                      {(!p.funding.length || allocation({ ...p, amount: share(p) }).budget > 0) &&
+                      {!p.variableCategory &&
+                        (!p.funding.length || allocation({ ...p, amount: share(p) }).budget > 0) &&
                         field('fixed', 'Fixkosten', 'checkbox')}
                       {field('split', 'Kostenaufteilung', ['Allein', 'Prozent', 'Festbetrag'])}
                       {p.split !== 'Allein' &&

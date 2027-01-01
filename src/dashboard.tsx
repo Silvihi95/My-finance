@@ -152,6 +152,7 @@ function SavingsByAccount({ shares }: { shares: Map<string, number> }) {
     </details>
   )
 }
+import { SpendingCard } from './variable.tsx'
 export function Dashboard() {
   const { data, go, examples, update } = useApp()
   const [settings, configure] = useState(false)
@@ -213,6 +214,7 @@ export function Dashboard() {
     update({ ...data, dashboard: order })
   }
   const blocks: Record<DashboardSection, ReactNode> = {
+    'Variable Ausgaben': <SpendingCard month={month(now)} budget={m.consumption} />,
     Vermögen: (
       <div className="hero">
         <div className="heroLabel">Nettovermögen</div>

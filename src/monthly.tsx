@@ -77,13 +77,20 @@ export function Reconcile({ account, at, close }: { account: Asset; at: string; 
   )
 }
 
-export function MonthReview({ m, book }: { m: string; book: ReturnType<typeof ledger> }) {
+export function MonthReview({
+  m,
+  book,
+  budget: b,
+}: {
+  m: string
+  book: ReturnType<typeof ledger>
+  budget: ReturnType<ReturnType<typeof ledger>['budget']>
+}) {
   const { data, update, edit } = useApp()
   const plan = data.plan
   const [category, choose] = useState('Lebensmittel')
   const [value, setValue] = useState('')
   const [account, setAccount] = useState<Asset>()
-  const b = book.budget(m, true)
   const closed = plan.closed.includes(m)
   const current = month(today())
   const date = m === current ? today() : shift(m + '-31', 0)
@@ -98,7 +105,12 @@ export function MonthReview({ m, book }: { m: string; book: ReturnType<typeof le
     ['Aus Rücklagen gedeckt', b.funded, b.paidFunded],
     ['Einnahmen', b.income, b.paid.income],
     ['Fixkosten', b.fixed - b.credit, b.paid.fixed - b.paid.credit],
-    ['Variable Ausgaben', b.variable, b.paid.variable],
+    [
+      'Sonstige variable Kosten',
+      round(b.variable - b.leisure),
+      round(b.paid.variable - b.paid.consumption.actual),
+    ],
+    ['Freizeit & Konsum', b.leisure, b.paid.consumption.actual],
     ...(b.wealthPurchases || b.paid.wealthPurchases
       ? [[wealthTitle, b.wealthPurchases, b.paid.wealthPurchases] as const]
       : []),
@@ -106,7 +118,9 @@ export function MonthReview({ m, book }: { m: string; book: ReturnType<typeof le
     ['Sparrate', b.saving, b.paid.saving],
     ['Frei verfügbar', b.free, b.paid.free],
   ] as const
-  const actual = book.events(m).filter((e) => e.type === 'Ausgabe' || e.type === 'Betriebsausgabe')
+  const actual = book
+    .events(m)
+    .filter((e) => !e.variableCategory && (e.type === 'Ausgabe' || e.type === 'Betriebsausgabe'))
   const accounts = plan.assets.filter((a) => a.type === 'Guthaben' && a.date <= date)
   const setPlan = (p: Plan) => update({ ...data, plan: p })
   return (

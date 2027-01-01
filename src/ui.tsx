@@ -20,7 +20,10 @@ import {
 
 export type Entry = Loan | Asset | Payment | Job | Pot | Car | Retirement | Goal | Purchase
 export type Kind =
-  | keyof Omit<Plan, 'tax' | 'profile' | 'budgets' | 'closed' | 'businessAccount' | 'defaultAccount'>
+  | keyof Omit<
+      Plan,
+      'tax' | 'profile' | 'budgets' | 'closed' | 'businessAccount' | 'defaultAccount' | 'spending'
+    >
   | 'cars'
   | 'purchases'
 export type Editor = { kind: Kind; item: Entry; scenario?: string; occurrence?: string }

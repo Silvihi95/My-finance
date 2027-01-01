@@ -56,7 +56,8 @@ export function Year() {
     ['Einnahmen', (r) => r.income],
     ['Davon Sonderzahlungen', (r) => r.bonus],
     ['Fixkosten ohne Kredite', (r) => r.fixed - r.credit],
-    ['Variable Ausgaben', (r) => r.variable],
+    ['Sonstige variable Kosten', (r) => round(r.variable - r.leisure)],
+    ['Freizeit & Konsum', (r) => r.leisure],
     ['Davon Anschaffungen', (r) => r.purchases],
     ['Kreditraten', (r) => r.credit],
     ['Davon Sonder- und Schlussraten', (r) => r.special],
@@ -76,8 +77,8 @@ export function Year() {
       ),
     ['Nettovermögen', (r) => r.net],
   ]
-  if (rows.some((r) => r.wealthPurchases)) columns.splice(5, 0, [wealthTitle, (r) => r.wealthPurchases])
-  if (rows.some((r) => r.financed)) columns.splice(5, 0, ['Kreditfinanzierung', (r) => r.financed])
+  if (rows.some((r) => r.wealthPurchases)) columns.splice(6, 0, [wealthTitle, (r) => r.wealthPurchases])
+  if (rows.some((r) => r.financed)) columns.splice(6, 0, ['Kreditfinanzierung', (r) => r.financed])
   const firstBalance = columns.findIndex(([label]) => label === 'Ersparnisse')
   return (
     <>

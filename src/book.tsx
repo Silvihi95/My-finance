@@ -4,6 +4,7 @@ import { Download, Search } from 'lucide-react'
 import { month, shift, today, newPayment, newJob } from './model.ts'
 import { business, ledger, outlookPlan, monthRows, occurrence, paymentAmount, isBooked } from './finance.ts'
 import { MonthReview } from './monthly.tsx'
+import { converted, spendingName } from './spending.ts'
 import { useAccountDetails, ForecastWarnings } from './accounts.tsx'
 import { BudgetRing } from './insights.tsx'
 import { notice } from './contracts.tsx'
@@ -42,6 +43,7 @@ export function Book() {
   const list = data.plan.payments
     .filter(
       (p) =>
+        (!converted(data.plan.spending, p, m) || isBooked(p, occurrence(p, m))) &&
         occurrence(active.get(p.id) ?? p, m) >= data.startDate &&
         (type === 'Alle' || p.type === type) &&
         (!account ||
@@ -51,7 +53,7 @@ export function Book() {
               p.destination === account ||
               p.funding.some((part) => fundingAccount(data.plan, part) === account) ||
               transferTarget(data.plan, p) === account)) &&
-        (p.name + ' ' + p.category).toLowerCase().includes(search.toLowerCase()),
+        (p.name + ' ' + spendingName(data.plan.spending, p)).toLowerCase().includes(search.toLowerCase()),
     )
     .sort((a, b) => b.date.localeCompare(a.date))
   const fromWealth = list.filter((p) => allocation(p).wealth > 0)
@@ -159,7 +161,7 @@ export function Book() {
               key={p.id}
               title={p.name}
               detail={[
-                p.category,
+                spendingName(data.plan.spending, p),
                 p.interval,
                 dateLabel(occurrence(p, m)),
                 p.end && 'bis ' + dateLabel(p.end),
@@ -225,7 +227,7 @@ export function Book() {
           })}
         </Section>
       )}
-      <MonthReview key={m} m={m} book={book} />
+      <MonthReview key={m} m={m} book={book} budget={b} />
       <BudgetRing budget={b} />
     </>
   )

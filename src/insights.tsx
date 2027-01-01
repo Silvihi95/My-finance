@@ -1,4 +1,4 @@
-import { planningDay } from './model.ts'
+import { planningDay, round } from './model.ts'
 import { useState, useMemo } from 'react'
 import { month, shift, today, index, type Plan } from './model.ts'
 import { monthTimeline, outlookPlan } from './finance.ts'
@@ -58,7 +58,8 @@ export function BudgetRing({ budget: b }: { budget: ReturnType<typeof monthTimel
       ? [
           ['Fixkosten', b.fixed - b.credit],
           ['Kreditraten', b.credit],
-          ['Variabel', b.variable],
+          ['Freizeit & Konsum', b.leisure],
+          ['Sonstige variable Kosten', round(b.variable - b.leisure)],
           ['Sparrate', b.saving],
           ['Frei', b.free],
         ]

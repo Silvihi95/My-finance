@@ -34,6 +34,7 @@ import {
   titles,
 } from './ui.tsx'
 
+import { SpendingSettings } from './variable.tsx'
 const fields = {
   savings: 'Ersparnisse',
   saving: 'Sparrate',
@@ -51,6 +52,7 @@ const fields = {
   cost: 'Kreditkosten bisher',
   free: 'Frei im Monat',
   burden: 'Belastung im Monat',
+  leisure: 'Freizeit & Konsum',
 }
 type Key = keyof typeof fields
 function Duration({
@@ -445,6 +447,7 @@ export function Scenarios() {
             </button>
           </div>
           <Details scenario={current} />
+          <SpendingSettings plan={current} period={month(planningDay(data))} scenario={current.id} />
         </>
       )}
       {dialog && (

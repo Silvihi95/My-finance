@@ -138,6 +138,7 @@ export const sections = [
   'Sonderzahlungen',
   'Sparziele',
   'Meilensteine',
+  'Variable Ausgaben',
 ] as const
 export const milestones = [
   'Ersparnisse',
@@ -304,8 +305,12 @@ export const payment = z
     originalDate: date.optional(),
     additionalSalary: z.boolean().optional(),
     planned: money.optional(),
+    variableCategory: name.optional(),
+    variableTransfer: z.literal(true).optional(),
     funding: z.array(funding).default([]),
   })
+  .refine((p) => !p.variableCategory || (p.type === 'Ausgabe' && !p.fixed))
+  .refine((p) => !p.variableTransfer || (p.type === 'Rücklage' && p.interval === 'Einmalig'))
   .refine(uniqueMonths, 'Pro Monat ist eine Änderung möglich.')
   .refine((p) => p.amount > 0 || p.type === 'Abgleich', 'Bitte einen positiven Betrag angeben.')
   .refine((p) => {
@@ -439,7 +444,44 @@ export const job = z.object({
   open: z.boolean(),
   account,
 })
+const spendingMonth = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/)
+export const spendingCategory = z.object({ ...base, limit: money.optional(), archived: z.boolean() })
+export const spendingRule = z.object({
+  month: spendingMonth,
+  amount: money,
+  account: name,
+  rollover: z.boolean(),
+  once: z.boolean().optional(),
+  source: name.optional(),
+})
+export const spending = z.object({
+  categories: z
+    .array(spendingCategory)
+    .refine((items) => new Set(items.map((c) => c.id)).size === items.length),
+  rules: z.array(spendingRule).refine((items) => new Set(items.map((r) => r.month)).size === items.length),
+  conversions: z.array(z.object({ payment: name, month: spendingMonth })).default([]),
+})
+export type Spending = z.infer<typeof spending>
+export const suggestedBudget = 650
+const defaultSpending = (): Spending => ({
+  categories: [
+    'Kleidung & Schuhe',
+    'Kamera & Fotografie',
+    'Essen gehen & Café',
+    'Bahnfahrten & Mobilität',
+    'Urlaub & Reisen',
+    'Freizeit & Hobbys',
+    'Sport & Snowboard',
+    'Beauty & Pflege',
+    'Elektronik & Technik',
+    'Geschenke',
+    'Sonstiges',
+  ].map((name, i) => ({ id: 'consumption-' + i, name, archived: false })),
+  rules: [],
+  conversions: [],
+})
 export const plan = z.object({
+  spending: spending.default(defaultSpending),
   assets: z.array(asset),
   payments: z.array(payment),
   pots: z.array(pot),
@@ -467,6 +509,7 @@ export const database = z.object({
   dashboard: z
     .array(z.enum(sections))
     .default([...sections])
+    .transform((s) => (s.includes('Variable Ausgaben') ? s : [...s, 'Variable Ausgaben' as const]))
     .refine((s) => s.length === sections.length && new Set(s).size === sections.length),
   hidden: z.array(z.enum(sections)).default([]),
   reminder: z.number().int().min(0).max(365).default(0),
@@ -506,6 +549,7 @@ export const empty = (): Data => ({
   reminder: 0,
   lastBackup: '',
   plan: {
+    spending: defaultSpending(),
     assets: [],
     payments: [],
     pots: [],

@@ -2,6 +2,7 @@ import { chromium, webkit, devices } from 'playwright-core'
 import { preview } from 'vite'
 import { checkDashboard } from './dashboard.mjs'
 import { checkAccounts } from './accounts.mjs'
+import { checkVariable } from './variable.mjs'
 import { strict as assert } from 'node:assert'
 import { existsSync, mkdirSync, readFileSync } from 'node:fs'
 let updated = false
@@ -59,6 +60,7 @@ try {
   await page.goto(url)
   await checkDashboard(browser, url)
   await checkAccounts(browser, url)
+  await checkVariable(browser, url)
   const migration = await browser.newPage({ ...devices['iPhone 15 Pro'], locale: 'de-DE' })
   await migration.goto(url)
   await migration.getByRole('button', { name: 'Neue Buchung' }).waitFor()
@@ -359,6 +361,7 @@ try {
     await page.screenshot({ path: 'test-results/viewport' + width + '.png' })
     for (const name of [
       'Haushaltsbuch',
+      'Variable Ausgaben',
       'Vermögen',
       'Spartöpfe',
       'Finanzkalender',
@@ -523,6 +526,12 @@ try {
   assert.equal(await page.getByText('Probe', { exact: true }).count(), 0)
   await nav('Übersicht')
   await click('Beispiele verlassen')
+  await nav('Vermögen')
+  await click('Vermögenswert anlegen')
+  await field('Bezeichnung', 'Budgetkonto')
+  await field('Anfangsbestand (€)', '3000')
+  await click('Speichern')
+  await nav('Übersicht')
   await click('Dashboard anpassen')
   await page.getByLabel('Sonderzahlungen', { exact: true }).uncheck()
   await click('Konten nach unten')
@@ -546,6 +555,16 @@ try {
   await page.getByText('Beispiel', { exact: true }).first().click()
   await page.keyboard.press('Escape')
   await page.getByRole('dialog').waitFor({ state: 'hidden' })
+  await nav('Variable Ausgaben')
+  await checkA11y()
+  await click('Budget planen')
+  await page.getByRole('combobox', { name: 'Budgetkonto' }).selectOption({ label: 'Budgetkonto' })
+  await click('Budget speichern')
+  await page
+    .locator('.spendingMetrics')
+    .getByText(/650,00/)
+    .first()
+    .waitFor()
   await nav('Übersicht')
   await page.evaluate(() => navigator.serviceWorker.ready)
   await page.reload()
@@ -567,6 +586,7 @@ try {
         return data
       })
     const before = await stored()
+    assert.equal(before.plan.spending.rules[0].amount, 650)
     updated = true
     await page.evaluate(async () => {
       const reg = await navigator.serviceWorker.ready
@@ -586,6 +606,11 @@ try {
   else await ctx.setOffline(true)
   await page.reload()
   await page.getByRole('button', { name: 'Neue Buchung' }).waitFor()
+  await page
+    .locator('.spendingMetrics')
+    .getByText(/650,00/)
+    .first()
+    .waitFor()
   await nav('Haushaltsbuch')
   await page.getByText('Beispiel', { exact: true }).first().waitFor()
   console.log('Offline and IndexedDB ok')

@@ -51,6 +51,14 @@ export function validate(raw: unknown) {
   return data
 }
 export function checkLinks(p: Plan) {
+  for (const c of p.spending.conversions) {
+    if (
+      !p.payments.some(
+        (entry) => entry.id === c.payment && entry.type === 'Ausgabe' && !entry.variableCategory,
+      )
+    )
+      throw Error('Bitte zuerst die Umwandlung der Pauschale unter Variable Ausgaben aufheben.')
+  }
   const accounts = new Set(p.assets.filter((a) => a.type === 'Guthaben').map((a) => a.id))
   if (
     p.defaultAccount &&
@@ -68,6 +76,7 @@ export function checkLinks(p: Plan) {
     ...p.loans.flatMap((l) => l.redirect),
     ...p.payments.flatMap((x) => x.shares),
     { account: p.businessAccount },
+    ...p.spending.rules,
   ]
   if (entries.some((e) => e.account && !accounts.has(e.account)))
     throw Error('Das Konto ist noch verknüpft. Ändere zuerst die Zuordnung.')
@@ -78,6 +87,8 @@ export function checkLinks(p: Plan) {
     )
       throw Error('Das Ziel ist noch mit einem Konto oder Spartopf verknüpft.')
   for (const entry of p.payments) {
+    if (entry.variableCategory && !p.spending.categories.some((c) => c.id === entry.variableCategory))
+      throw new Error('Unbekannte Kategorie für variable Ausgaben.')
     for (const part of entry.funding) {
       const source = p.assets.find((a) => a.id === fundingAccount(p, part) && a.type === 'Guthaben')
       if (!source || source.date > entry.date)

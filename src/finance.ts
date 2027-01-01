@@ -27,8 +27,10 @@ import {
   id,
 } from './model.ts'
 import { schedule, carLoan, carCosts, loanStart, remaining } from './loans.ts'
+import { consumption, converted, spendingName } from './spending.ts'
 
 export type AccountMovement = {
+  assumption?: boolean
   account: string
   id: string
   name: string
@@ -216,7 +218,9 @@ export function ledger(plan: Plan) {
       })),
     )
     .filter((p) => p.amount > 0)
-  const payments = [...effective, ...redirected]
+  const payments = [...effective, ...redirected].map((p) =>
+    p.variableCategory ? { ...p, category: spendingName(plan.spending, p) } : p,
+  )
   const accounts = plan.assets.filter((a) => a.type === 'Guthaben')
   const current = today()
   const reconciled = new Map<string, string>()
@@ -240,6 +244,7 @@ export function ledger(plan: Plan) {
       const date = occurrence(p, m)
       if (!date) continue
       const booked = isBooked(p, date)
+      if (!booked && converted(plan.spending, p, m)) continue
       const amount = paymentAmount(p, m)
       const flow =
         p.type === 'Wertpapierkauf'
@@ -375,12 +380,36 @@ export function ledger(plan: Plan) {
     )
     return plan.pots.filter((p) => !explicit.has(p.id))
   }
-  const budget = (m: string, project = false, openingPots?: Map<string, number>) => {
+  const carryHistory = new Map<string, number>()
+  function carryAt(m: string) {
+    if (!plan.spending.rules.some((r) => r.rollover && r.month < m)) return 0
+    const first = plan.spending.rules
+      .filter((r) => r.rollover)
+      .map((r) => r.month)
+      .sort()[0]
+    let carry = 0
+    for (let period = first; period < m; period = month(shift(period, 1))) {
+      if (!carryHistory.has(period)) {
+        const previous = budget(
+          period,
+          period >= month(current) && !plan.closed.includes(period),
+          undefined,
+          carry,
+        )
+        carryHistory.set(period, previous.consumption.next)
+      }
+      carry = carryHistory.get(period)!
+    }
+    return carry
+  }
+  const budget = (m: string, project = false, openingPots?: Map<string, number>, carry = carryAt(m)) => {
     const flows = events(m, project).filter((e) => e.type !== 'Abgleich')
     const list = flows.filter((e) => e.source !== 'payout')
     const recurring = payments.filter(
       (p) =>
         p.interval !== 'Einmalig' &&
+        !p.variableCategory &&
+        !converted(plan.spending, p, m) &&
         p.date <= endOf(m) &&
         (!p.end || p.contract?.renew || p.end >= m + '-01') &&
         (project || p.status === 'Bestätigt') &&
@@ -388,9 +417,13 @@ export function ledger(plan: Plan) {
     )
     const normal = recurring.map((p) => ({ ...p, amount: round(paymentAmount(p, m) / paymentInterval(p)) }))
     const single = list
-      .filter((e) => e.source !== 'payment' || e.interval === 'Einmalig')
+      .filter((e) => e.source !== 'payment' || e.interval === 'Einmalig' || e.variableCategory)
       .map((e) =>
-        e.planned === undefined || e.funding.length || e.type === 'Rücklage' || isSalary(e)
+        e.planned === undefined ||
+        e.variableCategory ||
+        e.funding.length ||
+        e.type === 'Rücklage' ||
+        isSalary(e)
           ? e
           : { ...e, amount: e.planned, flow: Math.sign(e.flow) * e.planned },
       )
@@ -433,7 +466,7 @@ export function ledger(plan: Plan) {
     }
     const charge = (e: (typeof list)[number]) => (e.funding.length ? allocation(e).budget : -e.flow)
     const purchases = sum(
-      plannedList.filter((e) => e.type === 'Ausgabe' && e.category === 'Anschaffung'),
+      plannedList.filter((e) => e.type === 'Ausgabe' && e.category === 'Anschaffung' && !e.variableCategory),
       (e) => (e.funding.length ? allocation(e).budget : e.amount),
     )
     const income = round(
@@ -460,13 +493,13 @@ export function ledger(plan: Plan) {
           charge,
         ),
     )
-    const variable = round(
+    const otherVariable = round(
       sum(
         normal.filter((p) => p.type === 'Ausgabe' && !p.fixed),
         (p) => p.amount,
       ) +
         sum(
-          single.filter((p) => p.flow < 0 && !p.fixed),
+          single.filter((p) => p.flow < 0 && !p.fixed && !p.variableCategory),
           charge,
         ),
     )
@@ -511,8 +544,8 @@ export function ledger(plan: Plan) {
       actualList.filter((e) => e.flow < 0 && e.fixed),
       charge,
     )
-    const actualVariable = sum(
-      actualList.filter((e) => e.flow < 0 && !e.fixed),
+    const actualOther = sum(
+      actualList.filter((e) => e.flow < 0 && !e.fixed && !e.variableCategory),
       charge,
     )
     const actualSaving = sum(actualList, (e) =>
@@ -542,6 +575,7 @@ export function ledger(plan: Plan) {
     }
     function coveredExpenses(entries: typeof plannedList, available: Map<string, number>, planned: boolean) {
       let total = 0
+      const byEntry = new Map<string, number>()
       // Explicit funding is already excluded from the budget. It cannot cover another expense.
       for (const entry of entries)
         for (const part of entry.funding)
@@ -559,13 +593,26 @@ export function ledger(plan: Plan) {
           planned && pot.automatic && entry.interval !== 'Einmalig'
             ? Math.min(entry.amount, pot.target / paymentInterval(entry))
             : Math.min(entry.amount, balance)
-        total += covered
+        if (entry.variableCategory) byEntry.set(entry.id, covered)
+        else total += covered
         available.set(pot.id, Math.max(0, round(balance - covered)))
       }
-      return round(total)
+      return { total: round(total), byEntry }
     }
-    const funded = coveredExpenses(plannedList, coverage, true)
-    const paidFunded = coveredExpenses(actualList, new Map(plan.pots.map((p) => [p.id, p.amount])), false)
+    const plannedCoverage = coveredExpenses(plannedList, coverage, true)
+    const paidCoverage = coveredExpenses(actualList, new Map(plan.pots.map((p) => [p.id, p.amount])), false)
+    const funded = plannedCoverage.total
+    const paidFunded = paidCoverage.total
+    const spending = consumption(plan.spending, m, list, plannedCoverage.byEntry, carry)
+    const actualSpending = consumption(plan.spending, m, actualList, paidCoverage.byEntry, carry)
+    const actualVariable = round(actualOther + actualSpending.actual)
+    const provision = project && !spending.rule?.rollover ? spending.provision : 0
+    const variable = round(otherVariable + spending.actual + spending.planned + provision)
+    if (provision)
+      categories.set(
+        'Offenes Freizeitbudget',
+        round((categories.get('Offenes Freizeitbudget') ?? 0) + provision),
+      )
     const actualFree = round(actualIncome - actualFixed - actualVariable - actualSaving + paidFunded)
     const withdrawals = sum(
       list.filter((e) => e.type === 'Entnahme'),
@@ -578,6 +625,7 @@ export function ledger(plan: Plan) {
       income: actualIncome,
       fixed: actualFixed,
       variable: actualVariable,
+      consumption: actualSpending,
       saving: actualSaving,
       credit: sum(
         actualList.filter((e) => e.source === 'loan'),
@@ -599,6 +647,8 @@ export function ledger(plan: Plan) {
       potential: Math.max(0, round(income - fixed - variable - saving + funded)),
       fixed,
       variable,
+      consumption: spending,
+      leisure: round(spending.actual + spending.planned + provision),
       saving,
       credit,
       bonus,
@@ -811,6 +861,7 @@ export function ledger(plan: Plan) {
     plannedPots,
     valuation,
     template,
+    carryAt,
   }
 }
 
@@ -828,13 +879,16 @@ function projectMonths(plan: Plan, book: ReturnType<typeof ledger>, count: numbe
   const pending = new Set(initial.warnings)
   let cost = 0
   const rows = []
+  let carry = book.carryAt(month(now))
   for (let i = 0; i < count; i++) {
     const monthEnd = endOf(shift(now, i))
     const date = through && through < monthEnd ? through : monthEnd,
       m = month(date)
     const fullMonth = monthEnd === date
-    const budget = book.budget(m, true, pots)
+    const budget = book.budget(m, true, pots, carry)
+    carry = budget.consumption.next
     if (i === 0 && plan.closed.includes(m)) {
+      carry = budget.paid.consumption.next
       rows.push({
         ...budget,
         ...initial,
@@ -950,6 +1004,24 @@ function projectMonths(plan: Plan, book: ReturnType<typeof ledger>, count: numbe
       budget.potential = Math.max(0, budget.free)
     }
     for (const e of future) book.apply(balances, pots, holdings, e, journal)
+    const { rule, provision } = budget.consumption
+    if (fullMonth && rule && !rule.rollover && provision) {
+      if (!balances.has(rule.account))
+        journal.warnings.push('Variable Ausgaben · Budgetkonto oder Stichtag prüfen')
+      else {
+        balances.set(rule.account, round(balances.get(rule.account)! - provision))
+        journal.movements.push({
+          account: rule.account,
+          id: 'spending-plan',
+          assumption: true,
+          name: 'Freizeit & Konsum · offenes Budget',
+          date,
+          booked: false,
+          amount: -provision,
+          group: 'Ausgaben',
+        })
+      }
+    }
     const benefitsThisMonth = benefits(plan, m).map((b) => (balances.has(b.p.account) ? b : { ...b, own: 0 }))
     const pensionCapital = fullMonth
       ? advanceRetirement(values, benefitsThisMonth)

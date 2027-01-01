@@ -83,17 +83,19 @@ function AccountDetails({
                       key={i}
                       title={entry.name}
                       amount={entry.amount}
-                      click={() => edit(bookingEditor(plan, entry.id, entry.date))}
+                      click={
+                        entry.assumption ? undefined : () => edit(bookingEditor(plan, entry.id, entry.date))
+                      }
                       detail={[
                         dateLabel(entry.date),
-                        entry.booked ? 'Gebucht' : 'Geplant',
+                        entry.assumption ? 'Planwert · keine Buchung' : entry.booked ? 'Gebucht' : 'Geplant',
                         !account && name(entry.account),
                         entry.other && (entry.amount < 0 ? 'An ' : 'Von ') + name(entry.other),
                       ]
                         .filter(Boolean)
                         .join(' · ')}
                     >
-                      {more}
+                      {!entry.assumption && more}
                     </Row>
                   ))}
                 </section>

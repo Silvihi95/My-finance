@@ -9,6 +9,8 @@ import {
   newRetirement,
   id,
   today,
+  month,
+  suggestedBudget,
   shift,
   type Payment,
 } from './model.ts'
@@ -57,7 +59,10 @@ export function demo() {
   add('Versicherungen', 510, 13, { interval: 'Quartalsweise' })
   add('Studiengebühren', 240, 15, { end: shift(day(15), 16) })
   add('Abonnements', 34.99, 10)
-  add('Freizeit', 180, 18, { fixed: false })
+  plan.spending.rules = [
+    { month: month(date), amount: suggestedBudget, account: plan.defaultAccount, rollover: false },
+  ]
+  add('Freizeit', 180, 18, { fixed: false, variableCategory: plan.spending.categories[5].id })
   add('Auto', 145, 19, { fixed: false })
   add('Urlaubsgeld', 900, 20, { type: 'Einnahme', interval: 'Einmalig', date: shift(day(20), 5) })
   add('Anschaffung', 1680, 20, { interval: 'Einmalig', date: shift(day(20), 7) })
