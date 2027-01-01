@@ -5,8 +5,8 @@ import { useState } from 'react'
 import { Copy, GitCompareArrows } from 'lucide-react'
 import { type Car, shift, id, newCar, newLoan, today } from './model.ts'
 import { schedule, carLoan, carCosts } from './loans.ts'
-import { vehicleScenario, ledger } from './finance.ts'
-import { Add, Section, Select, Empty, dateLabel, Modal, useApp } from './ui.tsx'
+import { vehicleScenario, ledger, maximumSpecialPayment, outlookPlan } from './finance.ts'
+import { Add, Section, Select, Empty, dateLabel, Modal, useApp, Money } from './ui.tsx'
 
 export function Loans() {
   const { data, edit } = useApp()
@@ -27,6 +27,7 @@ export function Loans() {
         const debt = book.debt(today(), false, l.id)
         const base = schedule({ ...l, extras: [] })
         const next = result.rows.find((r) => r.date >= planningDay(data))
+        const capacity = maximumSpecialPayment(outlookPlan(data.plan, data.outlook), l.id, planningDay(data))
         const action = purchase
           ? { kind: 'payments' as const, item: purchase }
           : { kind: 'loans' as const, item: l }
@@ -127,6 +128,27 @@ export function Loans() {
                 ],
               ]}
             />
+            {capacity && (
+              <details>
+                <summary>
+                  Maximale zusätzliche Sondertilgung · <Money value={capacity.amount} />
+                </summary>
+                <p>
+                  Prognose für {dateLabel(capacity.date)} nach den geplanten Zahlungen des Monats. Der
+                  Notgroschen und die Rücklagen bleiben reserviert.
+                </p>
+                <p>
+                  Frei auf dem Ratenkonto <Money value={capacity.liquid} /> · Restschuld{' '}
+                  <Money value={capacity.debt} />
+                  {capacity.limit !== undefined && (
+                    <>
+                      {' '}
+                      · Verbleibendes Jahreslimit <Money value={capacity.limit} />
+                    </>
+                  )}
+                </p>
+              </details>
+            )}
             <p>
               Vergleich ohne Sondertilgung · Ende {dateLabel(base.last)} ·{' '}
               {base.rows.length - result.rows.length} Monate früher schuldenfrei

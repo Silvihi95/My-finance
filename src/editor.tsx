@@ -168,8 +168,7 @@ export function EditorDialog({ editor, close }: { editor: Editor; close: () => v
         const override = result.data as Payment
         if (!override.booked) delete override.planned
         copy.payments.push({ ...override, id: id() })
-      }
-      else if (index < 0) rows.push(result.data as never)
+      } else if (index < 0) rows.push(result.data as never)
       else rows[index] = result.data as never
       if (
         kind === 'payments' &&
@@ -239,6 +238,7 @@ export function EditorDialog({ editor, close }: { editor: Editor; close: () => v
         } else p.variableTransfer = undefined
       }
       if (kind === 'jobs' && (next as Job).date > today()) (next as Job).open = true
+      if (kind === 'pots' && key === 'emergency' && !v) delete (next as Pot).additionalAccounts
       if (kind === 'assets' && key === 'booked' && !v) (next as Asset).bookedUntil = ''
       if (kind === 'assets' && key === 'end' && (!v || String(v) > today())) (next as Asset).booked = false
       if (kind === 'loans' && (next as Loan).type === 'Bestehender Kredit') {
@@ -406,6 +406,9 @@ export function EditorDialog({ editor, close }: { editor: Editor; close: () => v
             set({
               ...draft,
               [key]: e.target.value,
+              ...(kind === 'pots' && key === 'account' && s.emergency
+                ? { additionalAccounts: (s.additionalAccounts ?? []).filter((id) => id !== e.target.value) }
+                : {}),
               ...(kind === 'payments' && key === 'pot' && p.type === 'Rücklage'
                 ? { destination: plan.pots.find((x) => x.id === e.target.value)?.account || '' }
                 : {}),
@@ -844,7 +847,7 @@ export function EditorDialog({ editor, close }: { editor: Editor; close: () => v
           )}
           {kind === 'pots' && (
             <>
-              {field('amount', 'Aktueller Betrag (€)')}
+              {field('amount', s.emergency ? 'Notgroschen (€)' : 'Aktueller Betrag (€)')}
               {field('target', 'Sparziel (€)')}
               {field('automatic', 'Rate automatisch berechnen', 'checkbox')}
               {s.automatic && field('annual', 'Jährlich wiederholen', 'checkbox')}
@@ -857,7 +860,7 @@ export function EditorDialog({ editor, close }: { editor: Editor; close: () => v
                 field('monthly', 'Monatliche Einzahlung (€)')
               )}
               {field('deadline', 'Zieldatum (optional)', 'optional')}
-              {field('emergency', 'Frei verfügbare Notfallreserve', 'checkbox')}
+              {field('emergency', 'Notgroschen', 'checkbox')}
               {link(
                 'sourceAccount',
                 'Quellkonto',
@@ -868,7 +871,38 @@ export function EditorDialog({ editor, close }: { editor: Editor; close: () => v
                 'account',
                 'Zielkonto',
                 accounts,
-                s.automatic || s.monthly > 0 || s.changes.some((change) => change.monthly > 0),
+                s.emergency || s.automatic || s.monthly > 0 || s.changes.some((change) => change.monthly > 0),
+              )}
+              {s.emergency && (
+                <fieldset className="wide reserveAccounts">
+                  <legend>Konten für den Notgroschen</legend>
+                  <small>
+                    Das Zielkonto erhält die Sparrate. Weitere Konten decken den Rest in der gewählten
+                    Reihenfolge.
+                  </small>
+                  {accounts.map((a) => (
+                    <label className="check" key={a.id}>
+                      <input
+                        type="checkbox"
+                        checked={s.account === a.id || !!s.additionalAccounts?.includes(a.id)}
+                        disabled={s.account === a.id}
+                        onChange={(e) => {
+                          const others = s.additionalAccounts ?? []
+                          if (!s.account) set({ ...s, account: a.id })
+                          else
+                            set({
+                              ...s,
+                              additionalAccounts: e.target.checked
+                                ? [...others, a.id]
+                                : others.filter((id) => id !== a.id),
+                            })
+                        }}
+                      />
+                      {a.name}
+                      {s.account === a.id ? ' · Zielkonto' : ''}
+                    </label>
+                  ))}
+                </fieldset>
               )}
             </>
           )}

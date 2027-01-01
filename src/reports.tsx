@@ -1,4 +1,4 @@
-import { budgetDetail, balanceDetail, potDetail } from './details.ts'
+import { budgetDetail, balanceDetail, potDetail, potBalance } from './details.ts'
 import { Metrics, MetricButton, type MetricItem } from './metricDialog.tsx'
 import { planMonth } from './model.ts'
 import { useState } from 'react'
@@ -119,7 +119,7 @@ export function Reports() {
               <MetricButton
                 key={p.id}
                 className="row"
-                item={[p.name, last.pots.get(p.id) ?? 0, potDetail(last, p, last.date)]}
+                item={[p.name, potBalance(last, p), potDetail(last, p, last.date)]}
               />
             ))}
           </Section>

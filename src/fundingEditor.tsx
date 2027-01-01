@@ -93,7 +93,10 @@ export function FundingEditor({
                 <option value="">Spartopf wählen</option>
                 {pots.map((p) => (
                   <option key={p.id} value={p.id}>
-                    {p.name} · {accounts.find((a) => a.id === p.account)?.name}
+                    {p.name} ·{' '}
+                    {p.additionalAccounts?.length
+                      ? 'Mehrere Konten'
+                      : accounts.find((a) => a.id === p.account)?.name}
                   </option>
                 ))}
               </select>

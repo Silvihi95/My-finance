@@ -174,8 +174,8 @@ export async function checkDashboard(browser, url) {
       ['Alle Sparkonten', savings],
       ['Notgroschen', savings.map((_, i) => 1000 + 200 * i)],
       ['Zweckgebundene Rücklagen', savings.map(() => 500)],
-      ['Frei verfügbare Rücklagen', savings.map((n) => n - 500)],
-      ['Verfügbares Guthaben', gross.map((n) => n - 3500)],
+      ['Frei verfügbare Rücklagen', savings.map((n, i) => n - 1500 - 200 * i)],
+      ['Verfügbares Guthaben', gross.map((n, i) => n - 4500 - 200 * i)],
     ]) {
       await select.selectOption(label)
       await readSeries([expected])

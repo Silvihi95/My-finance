@@ -1100,6 +1100,18 @@ dialog form:has(.assignmentActions) {
   gap: 16px;
   align-items: end;
 }
+.reserveAccounts {
+  display: grid;
+  min-width: 0;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  gap: 6px;
+  overflow-wrap: anywhere;
+}
+.reserveAccounts label {
+  min-height: 42px;
+}
 .actions {
   justify-content: space-between;
   position: sticky;

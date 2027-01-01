@@ -53,6 +53,20 @@ export function Ring({ items }: { items: MetricItem[] }) {
     </div>
   )
 }
+export function EmergencyToggle() {
+  const { data, update } = useApp()
+  return (
+    <label className="check">
+      <input
+        type="checkbox"
+        checked={!!data.showEmergency}
+        onChange={(e) => update({ ...data, showEmergency: e.target.checked })}
+      />
+      Notgroschen im Diagramm
+    </label>
+  )
+}
+
 export function BudgetRing({ budget: b }: { budget: ReturnType<typeof monthTimeline>['rows'][number] }) {
   const [mode, set] = useState('Budget')
   const view = (key: BudgetKey, sign = 1) => budgetDetail([b], key, sign)
@@ -165,7 +179,7 @@ export function Trends({
   const points = opening ? [opening, ...rows] : rows
   const names =
     series === 'Vermögen'
-      ? ['Gesamtvermögen', 'Nettovermögen', 'Ersparnisse']
+      ? ['Gesamtvermögen', 'Nettovermögen', 'Ersparnisse', ...(data.showEmergency ? ['Notgroschen'] : [])]
       : series === 'Einnahmen und Ausgaben'
         ? ['Einnahmen', 'Ausgaben']
         : [series]
@@ -219,6 +233,7 @@ export function Trends({
     >
       <div className="tools">
         <Select label="Zeitraum" value={range} set={setRange} options={ranges} />
+        {series === 'Vermögen' && <EmergencyToggle />}
         {series === 'Kontostand' && (
           <select aria-label="Diagrammkonto" value={chosen} onChange={(e) => setAccount(e.target.value)}>
             <option value="">Alle Konten</option>

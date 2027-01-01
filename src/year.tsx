@@ -7,6 +7,7 @@ import {
   type BudgetKey,
 } from './details.ts'
 import { group } from './metric.ts'
+import { EmergencyToggle } from './insights.tsx'
 import { Metrics, MetricButton, MetricCell, type MetricItem } from './metricDialog.tsx'
 import { planningDay } from './model.ts'
 import { useState } from 'react'
@@ -83,6 +84,41 @@ export function Year() {
     ['Sparrate', (r) => r.saving, budget('saving')],
     ['Zusätzliches Sparpotenzial', (r) => r.potential, budget('potential')],
     ['Frei verfügbar', (r) => r.free, budget('free')],
+    ['Notgroschen', (r) => r.emergency, (r) => balanceDetail(projectedPlan, r, r.date, 'emergency')],
+    [
+      'Notgroschen · Ziel',
+      (r) => r.emergencyTarget,
+      (r) => ({
+        groups: [
+          group(
+            'Zielbetrag',
+            projectedPlan.pots
+              .filter((p) => p.emergency)
+              .map((p) => ({ name: p.name, amount: p.target, id: p.id, date: r.date })),
+          ),
+        ],
+      }),
+    ],
+    [
+      'Unterdeckung',
+      (r) => r.emergencyMissing,
+      (r) => ({
+        groups: [
+          group(
+            'Ungedeckt',
+            projectedPlan.pots
+              .filter((p) => p.emergency)
+              .map((p) => ({
+                name: p.name,
+                amount: r.emergencyShortfalls.get(p.id) ?? 0,
+                id: p.id,
+                date: r.date,
+              })),
+          ),
+        ],
+      }),
+    ],
+    ['Freie Rücklagen', (r) => r.freeSavings, (r) => balanceDetail(projectedPlan, r, r.date, 'freeSavings')],
     ['Ersparnisse', (r) => r.savings, (r) => balanceDetail(projectedPlan, r, r.date, 'savings')],
     [
       'Guthaben',
@@ -110,7 +146,7 @@ export function Year() {
     const key = (['income', 'expenses', 'saving', 'paidSaving', 'average'] as const)[i]
     return budgetDetail(rs, key, i === 1 || i === 4 ? -1 : 1)
   }
-  const firstBalance = columns.findIndex(([label]) => label === 'Ersparnisse')
+  const firstBalance = columns.findIndex(([label]) => label === 'Notgroschen')
   return (
     <>
       <div className="tools">
@@ -165,13 +201,18 @@ export function Year() {
             : []),
         ]}
       />
-      <Section title="Jahresverlauf">
+      <Section title="Jahresverlauf" tools={<EmergencyToggle />}>
         <Chart
           estimated={rows.map((r) => r.estimated)}
           dates={rows.map((r) => r.date)}
-          series={['Einnahmen', 'Ausgaben', 'Frei verfügbar'].map((name, i) => ({
+          series={[
+            'Einnahmen',
+            'Ausgaben',
+            'Frei verfügbar',
+            ...(data.showEmergency ? ['Notgroschen'] : []),
+          ].map((name, i) => ({
             name,
-            values: rows.map((r) => [r.income, r.fixed + r.variable, r.free][i]),
+            values: rows.map((r) => [r.income, r.fixed + r.variable, r.free, r.emergency][i]),
           }))}
         />
       </Section>

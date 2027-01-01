@@ -1,7 +1,9 @@
 import { useState } from 'react'
 import { type AccountMovement, monthRows, outlookPlan, atDate } from './finance.ts'
-import { month, sum, type Asset, newPayment } from './model.ts'
-import { Financing } from './metricDialog.tsx'
+import { month, sum, round, type Asset, newPayment } from './model.ts'
+import { group, line } from './metric.ts'
+import { balanceDetail, type Balance } from './details.ts'
+import { Financing, MetricButton } from './metricDialog.tsx'
 import { bookingEditor, dateLabel, Modal, Money, more, Pager, Row, useApp } from './ui.tsx'
 
 type Month = ReturnType<typeof monthRows>[number]
@@ -28,16 +30,108 @@ export function useAccountDetails(period: string) {
   }
 }
 
-export function ForecastWarnings({ rows }: { rows: Pick<Month, 'warnings'>[] }) {
-  const warnings = [...new Set(rows.flatMap((row) => row.warnings))]
-  if (!warnings.length) return null
+export function ReserveOverview({
+  snap,
+  date,
+  estimated,
+}: {
+  snap: Balance
+  date: string
+  estimated: boolean
+}) {
+  const { data } = useApp()
+  const plan = data.plan
+  if (!snap.emergencyTarget) return null
+  const pots = plan.pots.filter((p) => p.emergency)
+  const target = group(
+    'Sparziele',
+    pots.map((p) => line(p.name, p.target, { id: p.id, date })),
+  )
+  const missing = group(
+    'Ungedeckt',
+    pots.map((p) => line(p.name, snap.emergencyShortfalls.get(p.id) ?? 0, { id: p.id, date })),
+  )
+  const capacity = group(
+    'Frei auf Sparkonten',
+    plan.assets
+      .filter((a) => a.type === 'Guthaben' && a.purpose === 'Freie Ersparnisse' && snap.balances.has(a.id))
+      .map((a) =>
+        line(
+          a.name,
+          snap.emergencyMissing
+            ? 0
+            : Math.max(0, round((snap.freeBalances.get(a.id) ?? 0) - (snap.unrealized.get(a.id) ?? 0))),
+          { id: a.id, date, account: a.id },
+        ),
+      ),
+  )
+  return (
+    <section className="card">
+      <div className="sectionHead">
+        <h2>Notgroschen</h2>
+        <small>
+          {estimated ? 'Prognose' : 'Ist'} · {dateLabel(date)}
+        </small>
+      </div>
+      <div className="spendingMetrics">
+        <MetricButton
+          className="spendingValue"
+          item={['Zielbetrag', snap.emergencyTarget, { groups: [target] }]}
+        />
+        <MetricButton
+          className="spendingValue"
+          item={['Deckung', snap.emergency, balanceDetail(plan, snap, date, 'emergency')]}
+        />
+        <MetricButton
+          className="spendingValue"
+          item={['Unterdeckung', snap.emergencyMissing, { groups: [missing] }]}
+        />
+        <MetricButton
+          className="spendingValue"
+          item={[
+            'Für Sondertilgung frei',
+            snap.repaymentCapacity,
+            {
+              groups: [capacity],
+              note: 'Der Betrag berücksichtigt die Reserve und offene Verkaufserlöse. Dein Vertrag kann die Sondertilgung weiter begrenzen.',
+            },
+          ]}
+        />
+      </div>
+      <p>Unter Kredite siehst du die Grenze für das jeweilige Ratenkonto und den Vertrag.</p>
+    </section>
+  )
+}
+
+export function ReserveWarning({ snap, date }: { snap: Pick<Month, 'emergencyShortfalls'>; date: string }) {
+  const missing = sum([...snap.emergencyShortfalls.values()], (v) => v)
+  if (!missing) return null
   return (
     <div className="notice" role="alert">
-      <b>Prognose unvollständig</b>
-      {warnings.map((warning) => (
-        <p key={warning}>{warning}</p>
-      ))}
+      Notgroschen · Unterdeckung {dateLabel(date)} <Money value={missing} />
     </div>
+  )
+}
+
+export function ForecastWarnings({
+  rows,
+}: {
+  rows: Pick<Month, 'warnings' | 'emergencyShortfalls' | 'date'>[]
+}) {
+  const shortfall = rows.find((r) => r.emergencyShortfalls.size)
+  const warning = shortfall && <ReserveWarning snap={shortfall} date={shortfall.date} />
+  const warnings = [...new Set(rows.flatMap((row) => row.warnings))]
+  if (!warnings.length) return warning || null
+  return (
+    <>
+      {warning}
+      <div className="notice" role="alert">
+        <b>Prognose unvollständig</b>
+        {warnings.map((warning) => (
+          <p key={warning}>{warning}</p>
+        ))}
+      </div>
+    </>
   )
 }
 

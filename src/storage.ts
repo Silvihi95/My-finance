@@ -71,6 +71,7 @@ export function checkLinks(p: Plan) {
     ...p.jobs,
     ...p.pots,
     ...p.pots.map((pot) => ({ account: pot.sourceAccount })),
+    ...p.pots.flatMap((pot) => (pot.additionalAccounts ?? []).map((account) => ({ account }))),
     ...p.payments,
     ...p.retirement,
     ...p.loans.flatMap((l) => l.redirect),

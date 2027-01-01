@@ -14,6 +14,7 @@ import {
   id,
 } from './model.ts'
 import { forecast, ledger, atDate, planForecast } from './finance.ts'
+import { potBalance } from './details.ts'
 import { requiredRate } from './savings.ts'
 import { schedule } from './loans.ts'
 
@@ -27,7 +28,10 @@ export function goalProgress(plan: Plan, g: Goal, rows = forecast(plan, 120), da
     studies.filter((p) => (p.interval === 'Einmalig' ? p.date > date : !p.end || p.end > date))
   const reverse = g.type === 'Schuldenfrei' || g.type === 'Studienende'
   const value = (r: Omit<typeof snap, 'other' | 'holdings'>, date: string) => {
-    if (g.pot) return r.pots.get(g.pot) ?? 0
+    if (g.pot) {
+      const pot = plan.pots.find((p) => p.id === g.pot)
+      return pot ? potBalance(r, pot) : 0
+    }
     if (g.account) return r.balances.get(g.account) ?? r.assetBalances.get(g.account) ?? 0
     switch (g.type) {
       case 'Schuldenfrei':

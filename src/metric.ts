@@ -22,6 +22,7 @@ export type Detail = {
   action?: import('./ui.tsx').Editor
   addLoan?: string
   allocations?: Line[]
+  allocationTitle?: string
   history?: Line[]
   budget?: {
     limit: number
@@ -39,6 +40,7 @@ export type Detail = {
   add?: Partial<Payment>
   periods?: string[]
   target?: number
+  reserveSummary?: { target: number; covered: number; gap: number; shortfall: number }
   unit?: 'count'
   readOnly?: boolean
   editAccount?: string

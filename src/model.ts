@@ -352,9 +352,19 @@ export const pot = z
     annual: z.boolean().default(false),
     start: optionalDate.default(''),
     emergency: z.boolean(),
+    additionalAccounts: z.array(name).optional(),
     changes,
     account,
   })
+  .refine(
+    (p) =>
+      !p.additionalAccounts?.length ||
+      (p.emergency &&
+        p.account &&
+        !p.additionalAccounts.includes(p.account) &&
+        new Set(p.additionalAccounts).size === p.additionalAccounts.length),
+    'Bitte verschiedene Bankkonten auswählen.',
+  )
   .refine(
     (p) => !p.automatic || Boolean(p.deadline && (!p.start || p.start <= p.deadline)),
     'Bitte eine gültige Fälligkeit für die automatische Rate angeben.',
@@ -501,6 +511,7 @@ export const plan = z.object({
 export const scenario = plan.extend({ ...base })
 export const database = z.object({
   version: z.literal(4),
+  showEmergency: z.boolean().optional(),
   startDate: date.default(DEFAULT_START),
   asOf: optionalDate.default(''),
   actual: z.boolean().default(false),

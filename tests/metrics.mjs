@@ -192,6 +192,7 @@ export async function checkMetrics(browser, url) {
     await check('-200,00€')
     await close()
     await page.reload()
+    await btn('Neue Buchung').waitFor()
     await go('Haushaltsbuch')
     await card('Fixkosten').click()
     await check('-1.100,00€')

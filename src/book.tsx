@@ -17,7 +17,7 @@ import {
 } from './finance.ts'
 import { MonthReview } from './monthly.tsx'
 import { converted, spendingName } from './spending.ts'
-import { useAccountDetails, ForecastWarnings } from './accounts.tsx'
+import { useAccountDetails, ForecastWarnings, ReserveOverview } from './accounts.tsx'
 import { BudgetRing } from './insights.tsx'
 import { notice } from './contracts.tsx'
 import { potRate } from './savings.ts'
@@ -89,6 +89,7 @@ export function Book() {
       </div>
       {details.dialog}
       <ForecastWarnings rows={[b]} />
+      <ReserveOverview snap={b} date={b.date} estimated={b.estimated} />
       <Metrics
         items={[
           ['Einnahmen', b.income, budgetDetail([b], 'income')],
@@ -102,6 +103,11 @@ export function Book() {
             'Freie Rücklagen',
             b.freeSavings,
             balanceDetail(outlookPlan(data.plan, data.outlook), b, b.date, 'freeSavings'),
+          ],
+          [
+            'Notgroschen',
+            b.emergency,
+            balanceDetail(outlookPlan(data.plan, data.outlook), b, b.date, 'emergency'),
           ],
           ['Zweckgebunden', b.bound, balanceDetail(outlookPlan(data.plan, data.outlook), b, b.date, 'bound')],
           ['Kreditraten', b.credit, budgetDetail([b], 'credit', -1)],

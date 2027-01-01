@@ -1,5 +1,13 @@
 import { group, line, type Detail } from './metric.ts'
-import { balanceDetail, forecastDetail, accountDetail, potDetail, savingsForecast } from './details.ts'
+import { EmergencyToggle } from './insights.tsx'
+import {
+  balanceDetail,
+  forecastDetail,
+  accountDetail,
+  potDetail,
+  potBalance,
+  savingsForecast,
+} from './details.ts'
 import { Metrics, MetricCell } from './metricDialog.tsx'
 import { planningDay, index } from './model.ts'
 import { useState } from 'react'
@@ -20,7 +28,7 @@ import {
 import { monthsToAge } from './retirement.ts'
 import { Profile } from './pension.tsx'
 import { planForecast, contribution, outlookPlan } from './finance.ts'
-import { useAccountDetails, ForecastWarnings } from './accounts.tsx'
+import { useAccountDetails, ForecastWarnings, ReserveOverview } from './accounts.tsx'
 import { Add, Chart, Section, Row, Select, Empty, dateLabel, Modal, useApp, more, titles } from './ui.tsx'
 
 import { SpendingSettings } from './variable.tsx'
@@ -103,6 +111,7 @@ export function Forecast() {
         Guthabens.
       </p>
       <ForecastWarnings rows={rows} />
+      <ReserveOverview snap={last} date={last.date} estimated={last.estimated} />
       {details.dialog}
       <Metrics
         items={[
@@ -117,6 +126,8 @@ export function Forecast() {
           ],
           ['Schulden', -last.debt, balanceDetail(projectedPlan, last, last.date, 'debt', -1)],
           ['Ersparnisse', last.savings, { build: () => savingsForecast(projectedPlan, rows) }],
+          ['Notgroschen', last.emergency, balanceDetail(projectedPlan, last, last.date, 'emergency')],
+          ['Freie Rücklagen', last.freeSavings, balanceDetail(projectedPlan, last, last.date, 'freeSavings')],
           ['Rücklagen', last.reserve, balanceDetail(projectedPlan, last, last.date, 'reserve')],
         ]}
       />
@@ -133,14 +144,21 @@ export function Forecast() {
             />
           ))}
       </Section>
-      <Section title="Vermögensentwicklung">
+      <Section title="Vermögensentwicklung" tools={<EmergencyToggle />}>
         <Chart
           estimated={rows.map((r) => r.estimated)}
           dates={rows.map((r) => r.date)}
-          series={(['gross', 'net', 'cash', 'debt', 'savings', 'pensionCapital'] as const).map((k) => ({
-            name: fields[k],
-            values: rows.map((r) => r[k]),
-          }))}
+          series={(
+            [
+              'gross',
+              'net',
+              'cash',
+              'debt',
+              'savings',
+              'pensionCapital',
+              ...(data.showEmergency ? (['emergency'] as const) : []),
+            ] as const
+          ).map((k) => ({ name: fields[k], values: rows.map((r) => r[k]) }))}
         />
       </Section>
       <Section title="Monatswerte">
@@ -422,12 +440,12 @@ export function Scenarios() {
                       <MetricCell
                         item={[
                           p.name,
-                          (r.pots.get(p.id) ?? 0) - delta(i, baseline.pots.get(p.id) ?? 0),
+                          potBalance(r, p) - delta(i, potBalance(baseline, p)),
                           {
                             build: () =>
                               comparison(
                                 i,
-                                baseline.pots.get(p.id) ?? 0,
+                                potBalance(baseline, p),
                                 visible[i].pots.some((x) => x.id === p.id)
                                   ? potDetail(
                                       r,

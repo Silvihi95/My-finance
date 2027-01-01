@@ -1,4 +1,5 @@
 import { ledger, type monthRows } from './finance.ts'
+import { reserveAccounts } from './savings.ts'
 import { month, today, round, type Plan, type Payment, type Pot } from './model.ts'
 import { group, line, signed, total, type Detail, type Group } from './metric.ts'
 
@@ -168,11 +169,15 @@ export function balanceDetail(
       const id = e.id!
       const entries = plan.pots.filter(
         (p) =>
-          p.account === id &&
-          (k === 'reserve' || (p.emergency ? k === 'free' || k === 'emergency' : k === 'bound')),
+          reserveAccounts(p).includes(id) &&
+          (k === 'reserve' || (p.emergency ? k === 'emergency' : k === 'bound')),
       )
       const allocations = entries.map((p) =>
-        line(p.name, snap.pots.get(p.id) ?? 0, { account: id, detail: potDetail(snap, p, date), date }),
+        line(
+          p.name,
+          p.emergency ? (snap.emergencyCoverage.get(p.id)?.get(id) ?? 0) : (snap.pots.get(p.id) ?? 0),
+          { account: id, detail: potDetail(snap, p, date), date },
+        ),
       )
       const base = accountDetail({ ...snap, date }, id)
       const groups = [...base.groups]
@@ -241,13 +246,14 @@ export function balanceDetail(
     debt: [debt],
     gross,
     net: [...gross, group('Offene Kredite', signed(debt.lines, -1))],
-    savings: [free, bound],
+    savings: [free, bound, group('Notgroschen', part('emergency'))],
     freeSavings: [free],
     bound: [bound],
     emergency: [group('Notgroschen', part('emergency'))],
     reserve: [group('Rücklagen in Spartöpfen', part('reserve'))],
     available: [
       cash,
+      group('Notgroschen', signed(part('emergency'), -1)),
       group('Zweckgebunden', signed(bound.lines, -1)),
       group('Gebundenes Vermögen', signed(part('locked'), -1)),
     ],
@@ -258,16 +264,25 @@ export function balanceDetail(
   return {
     scenario,
     subtitle: date + ' · ' + (estimated ? 'Prognose' : 'Bestand'),
+    reserveSummary:
+      key === 'emergency'
+        ? {
+            target: snap.emergencyTarget,
+            covered: snap.emergency,
+            gap: snap.emergencyGap,
+            shortfall: snap.emergencyMissing,
+          }
+        : undefined,
     addLoan: key === 'debt' ? date : undefined,
     groups: sign === 1 ? breakdown : breakdown.map((g) => group(g.title, signed(g.lines, sign))),
     note: reserveKeys.includes(key)
-      ? 'Spartöpfe teilen vorhandenes Guthaben auf. Der Notgroschen gehört zu den freien Rücklagen.'
+      ? 'Der Notgroschen reserviert vorhandenes Guthaben und mindert die freien Rücklagen.'
       : undefined,
     allocations: reserveKeys.includes(key)
       ? plan.pots
-          .filter((p) => snap.balances.has(p.account))
+          .filter((p) => p.emergency || snap.balances.has(p.account))
           .map((p) =>
-            line(p.name, snap.pots.get(p.id) ?? 0, {
+            line(p.name, p.emergency ? potBalance(snap, p) : (snap.pots.get(p.id) ?? 0), {
               id: p.id,
               category: p.emergency ? 'Notgroschen' : 'Zweckgebunden',
               account: p.account,
@@ -283,16 +298,35 @@ export function balanceDetail(
   }
 }
 
+export function potBalance(snap: Pick<Balance, 'pots' | 'emergencyShortfalls'>, p: Pot) {
+  return round((snap.pots.get(p.id) ?? 0) - (snap.emergencyShortfalls.get(p.id) ?? 0))
+}
 export function potDetail(snap: Balance, p: Pot, date: string): Detail {
   const entries = snap.potMovements.filter((e) => e.pot === p.id)
   return {
     subtitle: date + ' · ' + (p.emergency ? 'Notgroschen' : 'Zweckgebunden'),
     target: p.target,
+    note: p.emergency
+      ? 'Die Deckung folgt den verfügbaren Kontoständen. Die Sparrate fließt auf das Zielkonto. Offene Verkaufserlöse zählen erst nach der Buchung.'
+      : undefined,
+    allocationTitle: p.emergency ? 'Deckung nach Konten' : undefined,
+    allocations: p.emergency
+      ? reserveAccounts(p).map((account) =>
+          line(
+            account === p.account ? 'Zielkonto' : 'Weiteres Konto',
+            snap.emergencyCoverage.get(p.id)?.get(account) ?? 0,
+            { account, date, detail: accountDetail({ ...snap, date }, account) },
+          ),
+        )
+      : undefined,
     groups: [
       group('Anfangsbestand', [
         line(p.name, snap.openingPots.get(p.id) ?? 0, { account: p.account, date: month(date) + '-01' }),
       ]),
       group('Einzahlungen und Entnahmen', entries),
+      ...(snap.emergencyShortfalls.has(p.id)
+        ? [group('Unterdeckung', [line('Ungedeckter Betrag', -snap.emergencyShortfalls.get(p.id)!)])]
+        : []),
     ],
     action: { kind: 'pots', item: p },
     add: {

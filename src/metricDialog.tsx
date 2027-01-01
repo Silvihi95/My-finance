@@ -269,6 +269,24 @@ function MetricDialog({ title, detail, close }: { title: string; detail: Detail;
           {detail.unconfigured ? 'Offen' : display(value)}
         </div>
         {detail.note && <p>{detail.note}</p>}
+        {detail.reserveSummary && (
+          <div className="metricSummary">
+            <div className="metricPair">
+              Zielbetrag <Money value={detail.reserveSummary.target} />
+            </div>
+            <div className="metricPair">
+              Deckung <Money value={detail.reserveSummary.covered} />
+            </div>
+            <div className="metricPair">
+              Unterdeckung <Money value={detail.reserveSummary.shortfall} />
+            </div>
+            {detail.reserveSummary.gap > detail.reserveSummary.shortfall && (
+              <div className="metricPair">
+                Bis zum Sparziel <Money value={detail.reserveSummary.gap} />
+              </div>
+            )}
+          </div>
+        )}
         {detail.target !== undefined && (
           <div className="metricPair">
             Sparziel <Money value={detail.target} />
@@ -335,8 +353,8 @@ function MetricDialog({ title, detail, close }: { title: string; detail: Detail;
           </details>
         )}
         {allocations?.length ? (
-          <details>
-            <summary>Zuordnung zu Spartöpfen</summary>
+          <details open={Boolean(detail.allocationTitle)}>
+            <summary>{detail.allocationTitle ?? 'Zuordnung zu Spartöpfen'}</summary>
             {entries(allocations)}
           </details>
         ) : null}

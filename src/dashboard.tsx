@@ -1,11 +1,18 @@
-import { budgetDetail, balanceDetail, potDetail, savingsForecast, type Balance } from './details.ts'
+import {
+  budgetDetail,
+  balanceDetail,
+  potDetail,
+  potBalance,
+  savingsForecast,
+  type Balance,
+} from './details.ts'
 import { planningDay } from './model.ts'
 import { Trends, BudgetRing } from './insights.tsx'
 import { Milestones } from './goals.tsx'
 import { notice } from './contracts.tsx'
 import { Reconcile } from './monthly.tsx'
 import { UnassignedBookings } from './unassigned.tsx'
-import { ForecastWarnings, useAccountDetails } from './accounts.tsx'
+import { ForecastWarnings, useAccountDetails, ReserveWarning, ReserveOverview } from './accounts.tsx'
 import { wealthTitle } from './funding.ts'
 import { potRate } from './savings.ts'
 import { useState, type ReactNode } from 'react'
@@ -65,12 +72,13 @@ export function PaymentIcon({ category }: { category: string }) {
   )
 }
 export function Goal({ pot, snap, asOf }: { pot: Pot; snap: Balance; asOf: string }) {
-  const amount = snap.pots.get(pot.id) ?? 0
+  const amount = potBalance(snap, pot)
+  const missing = snap.emergencyShortfalls.get(pot.id)
   const { data } = useApp()
   const account = data.plan.assets.find((a) => a.id === pot.account)
   const percent = Math.min(100, Math.floor((amount / pot.target) * 100))
   const date = targetDate({ ...pot, amount })
-  const monthly = potRate(pot, month(asOf), amount)
+  const monthly = potRate(pot, month(asOf), snap.pots.get(pot.id) ?? 0)
   return (
     <MetricButton className="goal" item={[pot.name, amount, potDetail(snap, pot, asOf)]}>
       <span className="symbol">
@@ -80,10 +88,16 @@ export function Goal({ pot, snap, asOf }: { pot: Pot; snap: Balance; asOf: strin
         <b>{pot.name}</b>
         <small>
           <Money value={amount} /> / <Money value={pot.target} /> {account && ' · ' + account.name}
+          {pot.additionalAccounts?.length ? ' + ' + pot.additionalAccounts.length + ' Konten' : ''}
         </small>
         <progress value={percent} max={100} aria-label={'Fortschritt ' + pot.name} />
       </span>
       <b>{percent} %</b>
+      {missing && (
+        <small className="wide negative">
+          Unterdeckung <Money value={missing} />
+        </small>
+      )}
       <small className="wide">
         {percent === 100
           ? 'Ziel erreicht'
@@ -527,6 +541,7 @@ export function Dashboard() {
       <Valuation />
       <ForecastWarnings rows={timeline.rows} />
       {details.dialog}
+      {!timeline.rows.some((r) => r.date === date) && <ReserveWarning snap={snap} date={date} />}
       <div className="overview">
         {data.dashboard
           .filter((section) => !data.hidden.includes(section))
@@ -627,6 +642,7 @@ export function Assets() {
   return (
     <>
       <Valuation />
+      <ReserveWarning snap={snap} date={date} />
       {details.dialog}
       <ForecastWarnings rows={[planForecast(data, 1)[0]]} />
       {!known && <p>Am gewählten Stichtag ist noch kein Anfangsbestand erfasst.</p>}
@@ -738,6 +754,8 @@ export function Pots() {
   const monthly = planForecast(data, 1)
   return (
     <>
+      <ReserveWarning snap={snap} date={date} />
+      <ReserveOverview snap={snap} date={date} estimated={isProjected} />
       <Metrics
         items={[
           ['Notgroschen', snap.emergency, balanceDetail(balancePlan, snap, date, 'emergency')],

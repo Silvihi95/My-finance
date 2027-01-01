@@ -815,6 +815,7 @@ export function ledger(plan: Plan) {
     holdings: Map<string, number>,
     e: ReturnType<typeof events>[number],
     journal?: Journal,
+    unrealized?: Map<string, number>,
   ) => {
     const active = (key: string) =>
       balances.has(key) && accounts.some((a) => a.id === key && a.date <= e.date)
@@ -861,13 +862,41 @@ export function ledger(plan: Plan) {
     if (e.funding.length) {
       const { parts, budget } = allocation(e)
       if (budget && !active(e.account)) return warn()
-      if (parts.some((part) => part.type !== 'Kredit' && !active(fundingAccount(plan, part) || '')))
+      if (
+        parts.some(
+          (part) =>
+            part.type !== 'Kredit' &&
+            !active(fundingAccount(plan, part) || '') &&
+            !(
+              part.type === 'Rücklagen' &&
+              plan.pots.find((p) => p.id === part.pot)?.additionalAccounts?.some(active)
+            ),
+        )
+      )
         return warn()
       if (budget) add(e.account, -budget, 'Einmalige Anschaffungen')
       for (const part of parts) {
         if (part.type === 'Kredit') continue
         const key = fundingAccount(plan, part)
         if (!key) continue
+        if (
+          part.type === 'Rücklagen' &&
+          plan.pots.find((p) => p.id === part.pot)?.additionalAccounts?.length
+        ) {
+          const coverage = savingTotals(plan, balances, pots, unrealized).emergencyCoverage.get(part.pot)
+          let rest = part.amount
+          for (const [id, value] of coverage ?? []) {
+            const used = Math.min(rest, value)
+            if (used) add(id, -used, 'Einmalige Anschaffungen')
+            rest = round(rest - used)
+          }
+          if (rest) {
+            journal?.warnings.push(e.name + ' · Notgroschen reicht für die Entnahme nicht aus.')
+            if (active(key)) add(key, -rest, 'Einmalige Anschaffungen')
+          }
+          changePot(part.pot, -part.amount)
+          continue
+        }
         add(key, -part.amount, 'Einmalige Anschaffungen')
         if (part.type === 'Rücklagen') changePot(part.pot, -part.amount)
       }
@@ -935,12 +964,14 @@ export function ledger(plan: Plan) {
     assetBalances: Map<string, number>,
     pensionCapital: number,
     debtValue: number,
+    unrealized = new Map<string, number>(),
   ) => {
-    const totals = savingTotals(plan, balances, pots)
+    const totals = savingTotals(plan, balances, pots, unrealized)
     const assets = sum([...assetBalances.values()], (value) => value)
     const gross = round(totals.cash + assets + pensionCapital)
     return {
       ...totals,
+      unrealized: new Map(unrealized),
       balances: new Map(balances),
       pots: new Map(pots),
       assetBalances,
@@ -1017,9 +1048,33 @@ export function forecast(plan: Plan, count: number, through?: string) {
   return projectMonths(plan, ledger(plan), count, through)
 }
 
+// Additional payment at the next open instalment, after the month's scheduled cash flows.
+export function maximumSpecialPayment(plan: Plan, loanId: string, from = today()) {
+  const book = ledger(plan)
+  const result = book.loans.find((x) => x.loan.id === loanId)
+  if (!result) return
+  const { loan, rows } = result
+  const due = rows.find((r) => r.date >= from && !loan.paid.includes(r.date) && r.date > loan.bookedUntil)
+  if (!due) return
+  const row = projectMonths(plan, book, index(due.date) - index(today()) + 1).at(-1)
+  if (!row || !row.balances.has(loan.account)) return
+  const used = sum(
+    rows.filter((r) => r.date.slice(0, 4) === due.date.slice(0, 4)),
+    (r) => r.special,
+  )
+  const limit = loan.annualLimit ? Math.max(0, round(loan.annualLimit - used)) : undefined
+  const liquid = Math.max(
+    0,
+    round((row.freeBalances.get(loan.account) ?? 0) - (row.unrealized.get(loan.account) ?? 0)),
+  )
+  const amount = row.emergencyMissing ? 0 : Math.min(liquid, due.balance, limit ?? Infinity)
+  return { date: due.date, amount, liquid, limit, debt: due.balance, account: loan.account }
+}
+
 function projectMonths(plan: Plan, book: ReturnType<typeof ledger>, count: number, through?: string) {
   const now = today()
   const initial = book.snapshot(now)
+  const unrealized = new Map<string, number>()
   const balances = new Map(initial.balances)
   const pots = new Map(initial.pots)
   const holdings = new Map(initial.holdings)
@@ -1174,7 +1229,11 @@ function projectMonths(plan: Plan, book: ReturnType<typeof ledger>, count: numbe
       budget.free = round(budget.free + reduction)
       budget.potential = Math.max(0, budget.free)
     }
-    for (const e of future) book.apply(balances, pots, holdings, e, journal)
+    for (const e of future) {
+      book.apply(balances, pots, holdings, e, journal, unrealized)
+      if (e.source === 'sale' || (e.type === 'Einnahme' && e.category === 'Verkauf'))
+        unrealized.set(e.account, round((unrealized.get(e.account) ?? 0) + e.amount))
+    }
     const { rule, provision } = budget.consumption
     if (fullMonth && rule && !rule.rollover && provision) {
       if (!balances.has(rule.account))
@@ -1208,7 +1267,7 @@ function projectMonths(plan: Plan, book: ReturnType<typeof ledger>, count: numbe
     )
     for (const warning of journal.warnings) pending.add(warning)
     const state = {
-      ...book.valuation(balances, pots, assetBalances, pensionCapital, book.debt(date, true)),
+      ...book.valuation(balances, pots, assetBalances, pensionCapital, book.debt(date, true), unrealized),
       pensionValues: new Map(values),
     }
     const installments = book.loans.flatMap((l) =>
@@ -1258,9 +1317,22 @@ export function checkFunding(plan: Plan, payment: Payment) {
   const available = new Map(balance.freeBalances)
   const reserves = new Map(balance.pots)
   const cash = new Map(balance.balances)
+  const reserved = new Map(balance.pots)
   for (const part of parts) {
     if (part.type === 'Kredit') continue
     const account = fundingAccount(plan, part)!
+    if (part.type === 'Rücklagen' && plan.pots.find((p) => p.id === part.pot)?.emergency) {
+      const coverage = savingTotals(plan, cash, reserved, balance.unrealized).emergencyCoverage.get(part.pot)
+      let remaining = part.amount
+      for (const [key, amount] of coverage ?? []) {
+        const used = Math.min(remaining, amount)
+        cash.set(key, round((cash.get(key) ?? 0) - used))
+        remaining = round(remaining - used)
+      }
+      if (remaining) throw Error('Der gedeckte Notgroschen reicht am Zahlungstag nicht aus.')
+      reserved.set(part.pot, round((reserved.get(part.pot) ?? 0) - part.amount))
+      continue
+    }
     const value = part.type === 'Rücklagen' ? reserves.get(part.pot) : available.get(account)
     if ((value ?? 0) < part.amount || (cash.get(account) ?? 0) < part.amount)
       throw Error('Der verfügbare Betrag im gewählten Konto oder Spartopf reicht am Zahlungstag nicht aus.')
@@ -1347,7 +1419,14 @@ export function monthTimeline(plan: Plan, months: string[]) {
     else assets.set(a.id, a.amount)
   }
   for (const p of plan.pots) if (p.start === date) pots.set(p.id, p.amount)
-  const opening = book.valuation(balances, pots, assets, previous.pensionCapital, previous.debt)
+  const opening = book.valuation(
+    balances,
+    pots,
+    assets,
+    previous.pensionCapital,
+    previous.debt,
+    previous.unrealized,
+  )
   const estimated = offset > 0 && book.hasHistory(endOf(shift(first, -1)))
   return { rows, opening: { ...opening, date, known: book.hasHistory(date), estimated } }
 }
