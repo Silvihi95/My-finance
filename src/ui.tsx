@@ -129,31 +129,6 @@ export function Section({
     </section>
   )
 }
-export function Metrics({ items }: { items: [string, number, (() => void)?][] }) {
-  return (
-    <div className="metrics">
-      {items.map(([label, value, click]) => {
-        const content = (
-          <>
-            <small>{label}</small>
-            <strong>
-              <Money value={value} />
-            </strong>
-          </>
-        )
-        return click ? (
-          <button key={label} className="card" onClick={click}>
-            {content}
-          </button>
-        ) : (
-          <div key={label} className="card">
-            {content}
-          </div>
-        )
-      })}
-    </div>
-  )
-}
 export function Row({
   title,
   detail,

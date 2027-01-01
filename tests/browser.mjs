@@ -3,6 +3,7 @@ import { preview } from 'vite'
 import { checkDashboard } from './dashboard.mjs'
 import { checkAccounts } from './accounts.mjs'
 import { checkVariable } from './variable.mjs'
+import { checkMetrics } from './metrics.mjs'
 import { strict as assert } from 'node:assert'
 import { existsSync, mkdirSync, readFileSync } from 'node:fs'
 let updated = false
@@ -61,6 +62,7 @@ try {
   await checkDashboard(browser, url)
   await checkAccounts(browser, url)
   await checkVariable(browser, url)
+  await checkMetrics(browser, url)
   const migration = await browser.newPage({ ...devices['iPhone 15 Pro'], locale: 'de-DE' })
   await migration.goto(url)
   await migration.getByRole('button', { name: 'Neue Buchung' }).waitFor()
@@ -435,7 +437,7 @@ try {
   await page.getByText('Rentenprobe', { exact: true }).waitFor()
   await nav('Jahresplanung')
   await click('Weiter')
-  await page.locator('.yearTable tbody button').last().click()
+  await page.locator('.yearTable tbody th button').last().click()
   await click('Buchung anlegen')
   await field('Bezeichnung', 'Jahresbonus')
   await field('Betrag (€)', '1000')

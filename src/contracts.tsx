@@ -1,8 +1,11 @@
+import { group, line, subtotal } from './metric.ts'
+import { isBooked } from './finance.ts'
+import { Metrics } from './metricDialog.tsx'
 import { planningDay } from './model.ts'
 import { useState } from 'react'
-import { month, shift, today, sum, paymentInterval, newPayment, type Payment } from './model.ts'
+import { month, shift, today, paymentInterval, newPayment, type Payment } from './model.ts'
 import { occurrence, paymentAmount } from './finance.ts'
-import { useApp, Section, Metrics, Row, Add, more, dateLabel, Empty } from './ui.tsx'
+import { useApp, Section, Row, Add, more, dateLabel, Empty } from './ui.tsx'
 
 export function notice(p: Payment, now = today()) {
   if (!p.contract || !p.end) return ''
@@ -34,22 +37,44 @@ export function Contracts() {
     (p) => p.type === 'Ausgabe' && p.interval !== 'Einmalig' && !p.contract,
   )
   const now = planningDay(data)
-  const total = sum(
-    list.filter((p) => p.date <= now && (!p.end || p.end >= now || p.contract?.renew)),
-    (p) => paymentAmount(p, month(now)) / paymentInterval(p),
+  const active = list
+    .filter((p) => p.date <= now && (!p.end || p.end >= now || p.contract?.renew))
+    .map((p) =>
+      line(p.name, paymentAmount(p, month(now)) / paymentInterval(p), {
+        id: p.id,
+        series: true,
+        category: p.category,
+        account: p.account,
+        date: now,
+        note: 'Monatsanteil',
+      }),
+    )
+  const upcoming = list.flatMap((p) =>
+    Array.from({ length: 12 }, (_, i) => month(shift(now, i))).flatMap((m) => {
+      const date = occurrence(p, m)
+      return date
+        ? [
+            line(p.name, paymentAmount(p, m), {
+              id: p.id,
+              date,
+              account: p.account,
+              category: p.category,
+              booked: isBooked(p, date),
+            }),
+          ]
+        : []
+    }),
   )
-  const annual = sum(list, (p) =>
-    sum(
-      Array.from({ length: 12 }, (_, i) => month(shift(now, i))),
-      (m) => (occurrence(p, m) ? paymentAmount(p, m) : 0),
-    ),
-  )
+  const detail = (title: string, items: typeof active) => ({
+    groups: [group(title, items)],
+    add: { date: now, contract: { start: now, notice: 30, renew: false, notes: '', extension: 12 } },
+  })
   return (
     <>
       <Metrics
         items={[
-          ['Monatlich aktiv', total],
-          ['Nächste 12 Monate', annual],
+          ['Monatlich aktiv', subtotal(active), detail('Monatliche Anteile', active)],
+          ['Nächste 12 Monate', subtotal(upcoming), detail('Fälligkeiten', upcoming)],
         ]}
       />
       <Section

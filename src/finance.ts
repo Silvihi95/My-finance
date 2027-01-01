@@ -28,8 +28,11 @@ import {
 } from './model.ts'
 import { schedule, carLoan, carCosts, loanStart, remaining } from './loans.ts'
 import { consumption, converted, spendingName } from './spending.ts'
+import { line, subtotal, type Line } from './metric.ts'
 
 export type AccountMovement = {
+  category?: string
+  loan?: boolean
   assumption?: boolean
   account: string
   id: string
@@ -415,7 +418,16 @@ export function ledger(plan: Plan) {
         (project || p.status === 'Bestätigt') &&
         !p.skipped.some((d) => d.startsWith(m)),
     )
-    const normal = recurring.map((p) => ({ ...p, amount: round(paymentAmount(p, m) / paymentInterval(p)) }))
+    const normal = recurring.map((p) => {
+      const date = occurrence(p, m)
+      return {
+        ...p,
+        date: date || endOf(m),
+        booked: Boolean(date && isBooked(p, date)),
+        series: !date,
+        amount: round(paymentAmount(p, m) / paymentInterval(p)),
+      }
+    })
     const single = list
       .filter((e) => e.source !== 'payment' || e.interval === 'Einmalig' || e.variableCategory)
       .map((e) =>
@@ -428,36 +440,65 @@ export function ledger(plan: Plan) {
           : { ...e, amount: e.planned, flow: Math.sign(e.flow) * e.planned },
       )
     const plannedList = [...normal, ...single]
+    function entryLine(e: (typeof plannedList)[number], amount: number): Line {
+      return {
+        id: e.id,
+        name: e.name,
+        amount,
+        date: e.date,
+        account: e.account,
+        category: e.category,
+        booked: e.booked,
+        loan: 'source' in e && e.source === 'loan',
+        ...('series' in e && e.series ? { series: true, booked: undefined, note: 'Monatsanteil' } : {}),
+        ...(e.funding.length && e.amount !== amount ? { gross: e.amount } : {}),
+      }
+    }
     const savingByAccount = new Map<string, number>()
-    function record(key: string, value: number) {
+    const savingLines: Line[] = []
+    function record(key: string, item: Line) {
+      const value = item.amount
+      if (!value) return
+      savingLines.push({
+        ...item,
+        destination: key,
+        note: key
+          ? 'Ziel · ' + (plan.assets.find((a) => a.id === key)?.name ?? 'Ohne Konto')
+          : 'Zuordnung prüfen',
+      })
       if (key && value) savingByAccount.set(key, round((savingByAccount.get(key) || 0) + value))
     }
     const potAccount = (id: string) => plan.pots.find((p) => p.id === id)?.account || ''
     const saveAccount = (id: string) =>
       accounts.some((a) => a.id === id && ['Freie Ersparnisse', 'Zweckgebunden'].includes(a.purpose))
-    let unassignedSaving = 0
-    for (const entry of plannedList) {
+    function contributions(entry: (typeof plannedList)[number]) {
+      const result: [string, number][] = []
       if (entry.type === 'Rücklage') {
         const destination = entry.destination || potAccount(entry.pot)
-        if (entry.account && destination) record(destination, entry.amount)
-        else unassignedSaving += entry.amount
+        result.push([entry.account ? destination : '', entry.amount])
       }
-      if (entry.type === 'Wertpapierkauf') record(entry.destination, entry.amount)
+      if (entry.type === 'Wertpapierkauf') result.push([entry.destination, entry.amount])
       if (entry.type === 'Einnahme') {
         for (const [key, value] of splitAmount(entry.amount, entry.shares))
-          if (saveAccount(key)) record(key, value)
+          if (saveAccount(key)) result.push([key, value])
         if (entry.allocation === 'Konto' && saveAccount(entry.destination))
-          record(entry.destination, allocated(entry))
-        if (entry.allocation === 'Spartopf') {
-          const target = potAccount(entry.destination)
-          if (target) record(target, allocated(entry))
-          else unassignedSaving += allocated(entry)
-        }
+          result.push([entry.destination, allocated(entry)])
+        if (entry.allocation === 'Spartopf') result.push([potAccount(entry.destination), allocated(entry)])
       }
+      return result
     }
+    for (const entry of plannedList)
+      for (const [key, value] of contributions(entry)) record(key, entryLine(entry, value))
     for (const p of plannedPots(m)) {
-      if (p.account) record(p.account, potRate(p, m))
-      else unassignedSaving += potRate(p, m)
+      record(
+        p.account,
+        line(p.name, potRate(p, m), {
+          id: p.id,
+          date: endOf(m),
+          account: p.sourceAccount,
+          category: 'Spartopf',
+        }),
+      )
     }
     const categories = new Map<string, number>()
     for (const entry of plannedList) {
@@ -469,46 +510,35 @@ export function ledger(plan: Plan) {
       plannedList.filter((e) => e.type === 'Ausgabe' && e.category === 'Anschaffung' && !e.variableCategory),
       (e) => (e.funding.length ? allocation(e).budget : e.amount),
     )
-    const income = round(
-      sum(
-        normal.filter((p) => p.type === 'Einnahme'),
-        (p) => p.amount,
-      ) +
-        sum(
-          single.filter((p) => p.flow > 0),
-          (p) => p.flow,
-        ),
-    )
-    const credit = sum(
-      list.filter((e) => e.source === 'loan'),
-      (e) => e.amount,
-    )
-    const fixed = round(
-      sum(
-        normal.filter((p) => p.type === 'Ausgabe' && p.fixed),
-        (p) => p.amount,
-      ) +
-        sum(
-          single.filter((p) => p.flow < 0 && p.fixed),
-          charge,
-        ),
-    )
-    const otherVariable = round(
-      sum(
-        normal.filter((p) => p.type === 'Ausgabe' && !p.fixed),
-        (p) => p.amount,
-      ) +
-        sum(
-          single.filter((p) => p.flow < 0 && !p.fixed && !p.variableCategory),
-          charge,
-        ),
-    )
+    const incomeLines = [
+      ...normal.filter((e) => e.type === 'Einnahme').map((e) => entryLine(e, e.amount)),
+      ...single.filter((e) => e.flow > 0).map((e) => entryLine(e, e.flow)),
+    ]
+    const creditLines = list.filter((e) => e.source === 'loan').map((e) => entryLine(e, e.amount))
+    const costs = (fixed: boolean) => [
+      ...normal.filter((e) => e.type === 'Ausgabe' && e.fixed === fixed).map((e) => entryLine(e, e.amount)),
+      ...single
+        .filter((e) => e.flow < 0 && e.fixed === fixed && !e.variableCategory)
+        .map((e) => entryLine(e, charge(e))),
+    ]
+    const fixedLines = costs(true)
+    const otherLines = costs(false)
+    const income = subtotal(incomeLines)
+    const credit = subtotal(creditLines)
+    const fixed = subtotal(fixedLines)
     const potSavings = sum(plannedPots(m), (p) => potRate(p, m))
-    const saving = round(
-      sum([...savingByAccount.values()], (v) => v) + unassignedSaving + business(plan, m, project).tax,
-    )
-    const bonus = sum(
-      list.filter(
+    const tax = business(plan, m, project).tax
+    if (tax)
+      savingLines.push(
+        line('Steuerrücklage', tax, {
+          date: endOf(m),
+          category: 'Nebengewerbe',
+          note: plan.tax + ' % vom Gewinn',
+        }),
+      )
+    const saving = subtotal(savingLines)
+    const bonuses = list
+      .filter(
         (e) =>
           e.flow > 0 &&
           e.category !== 'Rente' &&
@@ -522,10 +552,11 @@ export function ledger(plan: Plan) {
               'Steuerrückerstattung',
               'Zusätzliches Gehalt',
             ].includes(e.category)),
-      ),
-      (e) => e.flow,
-    )
-    const special = sum(list, (e) => e.special || 0)
+      )
+      .map((e) => entryLine(e, e.flow))
+    const bonus = subtotal(bonuses)
+    const specialLines = list.filter((e) => e.special).map((e) => entryLine(e, e.special!))
+    const special = subtotal(specialLines)
     const actualList = list.filter((e) => e.booked)
     const bookedFlows = flows.filter((e) => e.booked)
     const inflow = sum(
@@ -548,13 +579,16 @@ export function ledger(plan: Plan) {
       actualList.filter((e) => e.flow < 0 && !e.fixed && !e.variableCategory),
       charge,
     )
-    const actualSaving = sum(actualList, (e) =>
-      e.type === 'Rücklage' || e.type === 'Wertpapierkauf'
-        ? e.amount
-        : e.allocation === 'Spartopf' || (e.allocation === 'Konto' && saveAccount(e.destination))
-          ? allocated(e)
-          : sum([...splitAmount(e.amount, e.shares)], ([key, value]) => (saveAccount(key) ? value : 0)),
-    )
+    const paidSavings = actualList
+      .flatMap((entry) =>
+        contributions(entry).map(([destination, value]) => ({
+          ...entryLine(entry, value),
+          destination,
+          note: plan.assets.find((a) => a.id === destination)?.name,
+        })),
+      )
+      .filter((e) => e.amount)
+    const actualSaving = subtotal(paidSavings)
     const coverage = new Map(plan.pots.map((p) => [p.id, openingPots?.get(p.id) ?? p.amount]))
     // The current forecast starts from the booked balance. Restore this month's withdrawals
     // before distributing the available reserve across all planned payments.
@@ -574,7 +608,7 @@ export function ledger(plan: Plan) {
       if (p.automatic) coverage.set(p.id, Math.min(p.target, (coverage.get(p.id) ?? 0) + potRate(p, m)))
     }
     function coveredExpenses(entries: typeof plannedList, available: Map<string, number>, planned: boolean) {
-      let total = 0
+      const lines: Line[] = []
       const byEntry = new Map<string, number>()
       // Explicit funding is already excluded from the budget. It cannot cover another expense.
       for (const entry of entries)
@@ -594,10 +628,10 @@ export function ledger(plan: Plan) {
             ? Math.min(entry.amount, pot.target / paymentInterval(entry))
             : Math.min(entry.amount, balance)
         if (entry.variableCategory) byEntry.set(entry.id, covered)
-        else total += covered
+        else if (covered) lines.push({ ...entryLine(entry, covered), note: pot.name })
         available.set(pot.id, Math.max(0, round(balance - covered)))
       }
-      return { total: round(total), byEntry }
+      return { total: subtotal(lines), byEntry, lines }
     }
     const plannedCoverage = coveredExpenses(plannedList, coverage, true)
     const paidCoverage = coveredExpenses(actualList, new Map(plan.pots.map((p) => [p.id, p.amount])), false)
@@ -607,7 +641,23 @@ export function ledger(plan: Plan) {
     const actualSpending = consumption(plan.spending, m, actualList, paidCoverage.byEntry, carry)
     const actualVariable = round(actualOther + actualSpending.actual)
     const provision = project && !spending.rule?.rollover ? spending.provision : 0
-    const variable = round(otherVariable + spending.actual + spending.planned + provision)
+    const leisureLines = spending.categories.flatMap((c) =>
+      c.bookings.map((b) => {
+        const e = list.find((e) => e.id === b.id)!
+        const item = entryLine(e, b.charge)
+        return b.charge === b.amount ? item : { ...item, note: 'Anteil am Monatsbudget', gross: b.amount }
+      }),
+    )
+    if (provision)
+      leisureLines.push(
+        line('Offenes Freizeitbudget', provision, {
+          date: endOf(m),
+          account: spending.rule?.account,
+          category: 'Freizeit & Konsum',
+          note: 'Planwert',
+        }),
+      )
+    const variable = round(subtotal(otherLines) + subtotal(leisureLines))
     if (provision)
       categories.set(
         'Offenes Freizeitbudget',
@@ -618,6 +668,37 @@ export function ledger(plan: Plan) {
       list.filter((e) => e.type === 'Entnahme'),
       (e) => e.amount,
     )
+    const lines = {
+      bonus: bonuses,
+      special: specialLines,
+      purchases: single
+        .filter((e) => e.type === 'Ausgabe' && e.category === 'Anschaffung' && !e.variableCategory)
+        .map((e) => entryLine(e, charge(e))),
+      income: incomeLines,
+      fixed: fixedLines,
+      credit: creditLines,
+      variable: otherLines,
+      leisure: leisureLines,
+      saving: savingLines,
+      funded: plannedCoverage.lines,
+      paidSaving: paidSavings,
+      paidFunded: paidCoverage.lines,
+      paidIncome: actualList.filter((e) => e.flow > 0).map((e) => entryLine(e, e.flow)),
+      paidFixed: actualList.filter((e) => e.flow < 0 && e.fixed).map((e) => entryLine(e, charge(e))),
+      paidVariable: actualList
+        .filter((e) => e.flow < 0 && !e.fixed)
+        .map((e) => entryLine(e, charge(e) - (paidCoverage.byEntry.get(e.id) ?? 0))),
+      incoming: bookedFlows.filter((e) => e.flow > 0).map((e) => entryLine(e, e.flow)),
+      outgoing: bookedFlows.filter((e) => e.flow < 0).map((e) => entryLine(e, -e.flow)),
+      wealth: single
+        .filter((e) => e.funding.length)
+        .map((e) => entryLine(e, allocation(e).wealth))
+        .filter((e) => e.amount),
+      financed: single
+        .filter((e) => e.funding.length)
+        .map((e) => entryLine(e, allocation(e).credit?.amount ?? 0))
+        .filter((e) => e.amount),
+    }
     const paid = {
       ...fundingSummary(actualList),
       inflow,
@@ -634,6 +715,7 @@ export function ledger(plan: Plan) {
       free: actualFree,
     }
     return {
+      lines,
       income,
       savingByAccount,
       categories,
@@ -709,6 +791,8 @@ export function ledger(plan: Plan) {
         group,
         other,
         name: e.name,
+        category: e.category,
+        loan: e.source === 'loan',
         id: e.id,
         date: e.date,
         booked: e.booked,
@@ -842,6 +926,7 @@ export function ledger(plan: Plan) {
     )
     const pensionCapital = date < current ? 0 : sum(plan.retirement, (p) => p.amount)
     return {
+      pensionValues: new Map(plan.retirement.map((p) => [p.id, date < current ? 0 : p.amount])),
       ...valuation(balances, pots, assetBalances, pensionCapital, debt(date)),
       holdings,
       openingBalances,
@@ -878,6 +963,7 @@ function projectMonths(plan: Plan, book: ReturnType<typeof ledger>, count: numbe
   const values = new Map(plan.retirement.map((p) => [p.id, p.amount]))
   const pending = new Set(initial.warnings)
   let cost = 0
+  const costs: Line[] = []
   const rows = []
   let carry = book.carryAt(month(now))
   for (let i = 0; i < count; i++) {
@@ -894,6 +980,7 @@ function projectMonths(plan: Plan, book: ReturnType<typeof ledger>, count: numbe
         ...initial,
         date: now,
         cost: 0,
+        costs: [] as Line[],
         realNet: initial.net,
         pension: 0,
         burden: round(budget.fixed + budget.variable),
@@ -970,6 +1057,18 @@ function projectMonths(plan: Plan, book: ReturnType<typeof ledger>, count: numbe
           budget.savingByAccount.set(p.account, round((budget.savingByAccount.get(p.account) ?? 0) + change))
       }
       const applied = p.automatic ? Math.min(rate, Math.max(0, p.target - current)) : rate
+      const item = budget.lines.saving.find((item) => item.id === p.id)
+      if (item) item.amount = applied
+      else if (applied)
+        budget.lines.saving.push(
+          line(p.name, applied, {
+            id: p.id,
+            date,
+            account: p.sourceAccount,
+            destination: p.account,
+            category: 'Spartopf',
+          }),
+        )
       reduction += rate - applied
       if (rate !== applied && p.account)
         budget.savingByAccount.set(
@@ -1036,12 +1135,25 @@ function projectMonths(plan: Plan, book: ReturnType<typeof ledger>, count: numbe
         }),
     )
     for (const warning of journal.warnings) pending.add(warning)
-    const state = book.valuation(balances, pots, assetBalances, pensionCapital, book.debt(date, true))
+    const state = {
+      ...book.valuation(balances, pots, assetBalances, pensionCapital, book.debt(date, true)),
+      pensionValues: new Map(values),
+    }
     const installments = book.loans.flatMap((l) =>
-      l.rows.filter(
-        (r) => r.date.startsWith(m) && future.some((e) => e.source === 'loan' && e.id === l.loan.id),
-      ),
+      l.rows
+        .filter((r) => r.date.startsWith(m) && future.some((e) => e.source === 'loan' && e.id === l.loan.id))
+        .map((r) => ({ ...r, loan: l.loan })),
     )
+    for (const r of installments)
+      costs.push(
+        line(r.loan.name, round(r.fee + r.interest), {
+          id: r.loan.id,
+          date: r.date,
+          account: r.loan.account,
+          loan: true,
+          category: 'Zinsen und Gebühren',
+        }),
+      )
     cost = round(cost + sum(installments, (r) => r.fee + r.interest))
     const realNet = round(state.net / (1 + plan.profile.inflation / 100) ** (i / 12))
     rows.push({
@@ -1052,6 +1164,7 @@ function projectMonths(plan: Plan, book: ReturnType<typeof ledger>, count: numbe
       ...journal,
       warnings: [...pending],
       cost,
+      costs: [...costs],
       realNet,
       pension,
       burden: round(budget.fixed + budget.variable),
@@ -1130,6 +1243,7 @@ export function monthTimeline(plan: Plan, months: string[]) {
       ...budget,
       ...snapshot,
       cost: 0,
+      costs: [] as Line[],
       pension: 0,
       realNet: snapshot.net,
       burden: round(budget.fixed + budget.variable),

@@ -1,10 +1,12 @@
+import { budgetDetail, balanceDetail } from './details.ts'
+import { Metrics, type MetricItem } from './metricDialog.tsx'
 import { planMonth } from './model.ts'
 import { useState } from 'react'
 import { month, shift, sum } from './model.ts'
 import { monthRows, planForecast, outlookPlan } from './finance.ts'
 import { wealthTitle } from './funding.ts'
 import { useAccountDetails, ForecastWarnings } from './accounts.tsx'
-import { Money, Metrics, Section, Chart, PeriodSwitch, periodLabel, useApp, Row } from './ui.tsx'
+import { Money, Section, Chart, PeriodSwitch, periodLabel, useApp, Row } from './ui.tsx'
 
 const fields = [
   'Einnahmen und Ausgaben',
@@ -32,33 +34,38 @@ export function Reports() {
   const last = rows.at(-1)!
   const details = useAccountDetails(month(last.date))
   const has = (field: string) => chosen.includes(field)
-  const metrics: [string, number][] = []
+  const metrics: MetricItem[] = []
   if (has(fields[0])) {
     metrics.push(
-      ['Einnahmen', sum(rows, (r) => r.income)],
-      ['Ausgaben im Monatsbudget', -sum(rows, (r) => r.fixed + r.variable)],
-      ['Verbuchte Zahlungsausgänge', -sum(rows, (r) => r.paid.outflow)],
+      ['Einnahmen', sum(rows, (r) => r.income), budgetDetail(rows, 'income')],
+      ['Ausgaben im Monatsbudget', -sum(rows, (r) => r.fixed + r.variable), budgetDetail(rows, 'expenses')],
+      ['Verbuchte Zahlungsausgänge', -sum(rows, (r) => r.paid.outflow), budgetDetail(rows, 'outgoing')],
     )
-    if (rows.some((r) => r.wealthPurchases)) metrics.push([wealthTitle, -sum(rows, (r) => r.wealthPurchases)])
-    if (rows.some((r) => r.financed)) metrics.push(['Kreditfinanzierung', sum(rows, (r) => r.financed)])
+    if (rows.some((r) => r.wealthPurchases))
+      metrics.push([wealthTitle, -sum(rows, (r) => r.wealthPurchases), budgetDetail(rows, 'wealth')])
+    if (rows.some((r) => r.financed))
+      metrics.push(['Kreditfinanzierung', sum(rows, (r) => r.financed), budgetDetail(rows, 'financed')])
   }
   if (has(fields[3]))
     metrics.push(
-      ['Sparraten', sum(rows, (r) => r.saving)],
-      ['Tatsächlich gespart', sum(rows, (r) => r.paid.saving)],
+      ['Sparraten', sum(rows, (r) => r.saving), budgetDetail(rows, 'saving')],
+      ['Tatsächlich gespart', sum(rows, (r) => r.paid.saving), budgetDetail(rows, 'paidSaving')],
     )
   if (last.known) {
-    if (has(fields[2])) metrics.push(['Ersparnisse', last.savings])
-    if (has(fields[4])) metrics.push(['Nettovermögen', last.net])
-    if (has(fields[5])) metrics.push(['Restschulden', last.debt])
+    if (has(fields[2]))
+      metrics.push(['Ersparnisse', last.savings, balanceDetail(data.plan, last, last.date, 'savings')])
+    if (has(fields[4]))
+      metrics.push(['Nettovermögen', last.net, balanceDetail(data.plan, last, last.date, 'net')])
+    if (has(fields[5]))
+      metrics.push(['Restschulden', last.debt, balanceDetail(data.plan, last, last.date, 'debt')])
   }
   const series = [
     ['Nettovermögen', 'net', 4],
     ['Ersparnisse', 'savings', 2],
     ['Schulden', 'debt', 5],
-    ['Sparraten', 'saving', 3],
+    ['Sparraten', 'saving', 3, budgetDetail(rows, 'saving')],
     ['Guthaben', 'cash', 1],
-    ['Einnahmen', 'income', 0],
+    ['Einnahmen', 'income', 0, budgetDetail(rows, 'income')],
   ] as const
   return (
     <>

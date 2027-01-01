@@ -1,3 +1,6 @@
+import { group, line, signed } from './metric.ts'
+import { budgetDetail, balanceDetail } from './details.ts'
+import { Metrics, type MetricItem } from './metricDialog.tsx'
 import { planMonth, planningDay } from './model.ts'
 import { useState } from 'react'
 import { Download, Search } from 'lucide-react'
@@ -13,7 +16,7 @@ import { download } from './storage.ts'
 import {
   Add,
   bookingEditor,
-  Metrics,
+  euro,
   Money,
   Section,
   Row,
@@ -79,25 +82,29 @@ export function Book() {
       <ForecastWarnings rows={[b]} />
       <Metrics
         items={[
-          ['Einnahmen', b.income],
-          ['Fixkosten', -b.fixed + b.credit],
-          ['Variable Kosten', -b.variable],
-          ['Sparrate', b.saving],
-          ['Frei verfügbar', b.free],
-          ['Zusätzliches Sparpotenzial', b.potential],
-          ['Aktuelle Ersparnisse', snap.savings],
-          ['Freie Rücklagen', b.freeSavings],
-          ['Zweckgebunden', b.bound],
-          ['Kreditraten', b.credit],
+          ['Einnahmen', b.income, budgetDetail([b], 'income')],
+          ['Fixkosten', -b.fixed + b.credit, budgetDetail([b], 'fixed')],
+          ['Variable Kosten', -b.variable, budgetDetail([b], 'variable')],
+          ['Sparrate', b.saving, budgetDetail([b], 'saving')],
+          ['Frei verfügbar', b.free, budgetDetail([b], 'free')],
+          ['Zusätzliches Sparpotenzial', b.potential, budgetDetail([b], 'potential')],
+          ['Aktuelle Ersparnisse', snap.savings, balanceDetail(data.plan, snap, today(), 'savings')],
+          ['Freie Rücklagen', b.freeSavings, balanceDetail(data.plan, b, b.date, 'freeSavings')],
+          ['Zweckgebunden', b.bound, balanceDetail(data.plan, b, b.date, 'bound')],
+          ['Kreditraten', b.credit, budgetDetail([b], 'credit', -1)],
           ...(b.known
             ? ([
-                [b.estimated ? 'Ersparnisse · Prognose' : 'Ersparnisse · Monatsende', b.savings],
+                [
+                  b.estimated ? 'Ersparnisse · Prognose' : 'Ersparnisse · Monatsende',
+                  b.savings,
+                  balanceDetail(data.plan, b, b.date, 'savings'),
+                ],
                 [
                   b.estimated ? 'Kontostand · Prognose' : 'Kontostand · Monatsende',
                   b.cash,
                   () => details.show(null),
                 ],
-              ] as [string, number, (() => void)?][])
+              ] as MetricItem[])
             : []),
           ...data.plan.assets
             .filter((a) => a.type === 'Guthaben' && b.balances.has(a.id))
@@ -416,6 +423,24 @@ export function Business() {
   const entries = data.plan.jobs
     .filter((j) => j.date.startsWith(period) && j.date >= data.startDate)
     .sort((a, b) => b.date.localeCompare(a.date))
+  const jobs = data.plan.jobs
+    .filter((j) => j.date.startsWith(period))
+    .map((j) => line(j.name, j.amount, { ...j, category: j.type, booked: !j.open && j.date <= today() }))
+  const income = jobs.filter((j) => j.booked && j.category === 'Einnahme')
+  const expenses = signed(
+    jobs.filter((j) => j.booked && j.category === 'Betriebsausgabe'),
+    -1,
+  )
+  const profit = [group('Einnahmen', income), group('Betriebsausgaben', expenses)]
+  const taxNote = 'Steuerrücklage · ' + data.plan.tax + ' % vom positiven Gewinn'
+  const businessDetail = (groups: import('./metric.ts').Group[]) => ({
+    groups,
+    subtitle: period,
+    action: {
+      kind: 'jobs' as const,
+      item: { ...newJob(), date: planningDay(data), account: data.plan.businessAccount, open: true },
+    },
+  })
   function csv() {
     const quote = (s: string) => '"' + (/^[\s]*[=+@-]/.test(s) ? "'" : '') + s.replaceAll('"', '""') + '"'
     const lines = entries.map((j) =>
@@ -482,13 +507,44 @@ export function Business() {
       </div>
       <Metrics
         items={[
-          ['Einnahmen', b.income],
-          ['Erwartete Einnahmen', business(data.plan, period, true).income - b.income],
-          ['Betriebsausgaben', -b.expense],
-          ['Gewinn', b.profit],
-          ['Offener Saldo', b.open],
-          ['Steuerrücklage', b.tax],
-          ['Nach Rücklage', b.profit - b.tax],
+          ['Einnahmen', b.income, businessDetail([profit[0]])],
+          [
+            'Erwartete Einnahmen',
+            business(data.plan, period, true).income - b.income,
+            businessDetail([
+              group(
+                'Offene Einnahmen',
+                jobs.filter((j) => !j.booked && j.category === 'Einnahme'),
+              ),
+            ]),
+          ],
+          ['Betriebsausgaben', -b.expense, businessDetail([profit[1]])],
+          ['Gewinn', b.profit, businessDetail(profit)],
+          [
+            'Offener Saldo',
+            b.open,
+            businessDetail([
+              group(
+                'Offene Posten',
+                jobs
+                  .filter((j) => !j.booked)
+                  .map((j) => ({ ...j, amount: j.category === 'Einnahme' ? j.amount : -j.amount })),
+              ),
+            ]),
+          ],
+          [
+            'Steuerrücklage',
+            b.tax,
+            {
+              ...businessDetail([group(taxNote, [line('Gewinn × ' + data.plan.tax + ' %', b.tax)])]),
+              note: 'Gewinn vor Steuern · ' + (data.private ? '•••• €' : euro(b.profit)),
+            },
+          ],
+          [
+            'Nach Rücklage',
+            b.profit - b.tax,
+            businessDetail([...profit, group(taxNote, [line('Steuerrücklage', -b.tax)])]),
+          ],
         ]}
       />
       <Section title="Aufträge und Ausgaben">

@@ -1,9 +1,13 @@
+import { balanceDetail } from './details.ts'
+import { group, line, signed } from './metric.ts'
+import { benefits } from './retirement.ts'
+import { Metrics } from './metricDialog.tsx'
 import { planningDay, index } from './model.ts'
 import { useState } from 'react'
 import { type Plan, newRetirement, today, profile, month, shift } from './model.ts'
 import { retirementDate, monthsToAge } from './retirement.ts'
 import { forecast, ledger } from './finance.ts'
-import { Section, Metrics, Chart, Row, Add, more, dateLabel, useApp } from './ui.tsx'
+import { Section, Chart, Row, Add, more, dateLabel, useApp } from './ui.tsx'
 
 export function Profile({ plan, save }: { plan: Plan; save: (profile: Plan['profile']) => void }) {
   const [draft, set] = useState(plan.profile)
@@ -78,6 +82,21 @@ export function Pension() {
   const retirement = rows[Math.max(0, monthsToAge(plan) - offset - 1)]
   const last = rows.at(-1)!
   const need = plan.profile.need * (1 + plan.profile.inflation / 100) ** ((monthsToAge(plan) - 1) / 12)
+  const income = [...retirement.lines.income, ...signed(retirement.lines.bonus, -1)]
+  const ongoing = group('Laufende Einnahmen', income)
+  const needGroup = group('Bedarf bei Rentenbeginn', [
+    line('Heutiger Bedarf', plan.profile.need),
+    line('Inflationsausgleich', need - plan.profile.need, { note: plan.profile.inflation + ' % pro Jahr' }),
+  ])
+  const pension = benefits(plan, month(retirement.date)).map((b) =>
+    line(b.p.name, b.pension, {
+      id: b.p.id,
+      category: 'Nettorente',
+      account: b.p.account,
+      date: b.date,
+      note: b.p.tax + ' % Steuer',
+    }),
+  )
   return (
     <>
       <Section title="Rentenplanung">
@@ -89,9 +108,13 @@ export function Pension() {
         </p>
         <Metrics
           items={[
-            ['Verfügbares Guthaben heute', snap.available],
-            ['Gebundene Vorsorge heute', snap.pensionCapital],
-            ['Geschätzte Monatsrente netto', retirement.pension],
+            ['Verfügbares Guthaben heute', snap.available, balanceDetail(plan, snap, today(), 'available')],
+            [
+              'Gebundene Vorsorge heute',
+              snap.pensionCapital,
+              balanceDetail(plan, snap, today(), 'pensionCapital'),
+            ],
+            ['Geschätzte Monatsrente netto', retirement.pension, { groups: [group('Nettorente', pension)] }],
           ]}
         />
       </Section>
@@ -115,9 +138,13 @@ export function Pension() {
       <Section title="Geschätzte Entwicklung">
         <Metrics
           items={[
-            ['Monatsbedarf bei Rentenbeginn', need],
-            ['Monatliche Einnahmen', retirement.income - retirement.bonus],
-            ['Versorgungslücke', Math.max(0, need - retirement.income + retirement.bonus)],
+            ['Monatsbedarf bei Rentenbeginn', need, { groups: [needGroup] }],
+            ['Monatliche Einnahmen', retirement.income - retirement.bonus, { groups: [ongoing] }],
+            [
+              'Versorgungslücke',
+              Math.max(0, need - retirement.income + retirement.bonus),
+              { groups: [needGroup, group('Einnahmen', signed(income, -1))], floor: 0 },
+            ],
           ]}
         />
         <p>
@@ -130,10 +157,29 @@ export function Pension() {
         </p>
         <Metrics
           items={[
-            ['Vorsorge nach Rentenbeginn', retirement.pensionCapital],
-            ['Frei verfügbar bei Rentenbeginn', retirement.available],
-            ['Nettovermögen zum Zielalter', last.net],
-            ['In heutiger Kaufkraft', last.realNet],
+            [
+              'Vorsorge nach Rentenbeginn',
+              retirement.pensionCapital,
+              balanceDetail(plan, retirement, retirement.date, 'pensionCapital'),
+            ],
+            [
+              'Frei verfügbar bei Rentenbeginn',
+              retirement.available,
+              balanceDetail(plan, retirement, retirement.date, 'available'),
+            ],
+            ['Nettovermögen zum Zielalter', last.net, balanceDetail(plan, last, last.date, 'net')],
+            [
+              'In heutiger Kaufkraft',
+              last.realNet,
+              {
+                groups: [
+                  group('Kaufkraft', [
+                    line('Nettovermögen', last.net),
+                    line('Inflationsausgleich', last.realNet - last.net),
+                  ]),
+                ],
+              },
+            ],
           ]}
         />
         <Chart

@@ -1,8 +1,10 @@
+import { budgetDetail, balanceDetail } from './details.ts'
+import { Metrics } from './metricDialog.tsx'
 import { useState } from 'react'
 import { today, month, shift, round, categories, newPayment, type Plan, type Asset } from './model.ts'
 import { ledger } from './finance.ts'
 import { wealthTitle } from './funding.ts'
-import { Section, Money, Row, Modal, Metrics, useApp, dateLabel, periodLabel, bookingEditor } from './ui.tsx'
+import { Section, Money, Row, Modal, useApp, dateLabel, periodLabel, bookingEditor } from './ui.tsx'
 
 export function Reconcile({ account, at, close }: { account: Asset; at: string; close: () => void }) {
   const { data, update } = useApp()
@@ -84,7 +86,7 @@ export function MonthReview({
 }: {
   m: string
   book: ReturnType<typeof ledger>
-  budget: ReturnType<ReturnType<typeof ledger>['budget']>
+  budget: import('./details.ts').Month
 }) {
   const { data, update, edit } = useApp()
   const plan = data.plan
@@ -163,9 +165,9 @@ export function MonthReview({
       <h3>Tatsächlicher Zahlungsstrom</h3>
       <Metrics
         items={[
-          ['Zahlungseingänge', b.paid.inflow],
-          ['Zahlungsausgänge', -b.paid.outflow],
-          ['Zahlungssaldo', b.actual],
+          ['Zahlungseingänge', b.paid.inflow, budgetDetail([b], 'incoming')],
+          ['Zahlungsausgänge', -b.paid.outflow, budgetDetail([b], 'outgoing')],
+          ['Zahlungssaldo', b.actual, budgetDetail([b], 'actual')],
         ]}
       />
       <details>
@@ -232,9 +234,9 @@ export function MonthReview({
         </p>
         <Metrics
           items={[
-            ['Tatsächlich gespart', b.paid.saving],
-            ['Frei geblieben', b.paid.free],
-            ['Kontostand', snapshot.cash],
+            ['Tatsächlich gespart', b.paid.saving, budgetDetail([b], 'paidSaving')],
+            ['Frei geblieben', b.paid.free, budgetDetail([b], 'paidFree')],
+            ['Kontostand', snapshot.cash, balanceDetail(plan, snapshot, date, 'cash')],
           ]}
         />
         {open.map((e, i) => (

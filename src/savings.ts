@@ -41,6 +41,10 @@ export function savingTotals(plan: Plan, balances: Map<string, number>, pots: Ma
     savingsAccounts = 0
   const freeBalances = new Map(balances)
   const shortfalls = new Map<string, number>()
+  const portions = new Map<
+    string,
+    { bound: number; emergency: number; free: number; locked: number; reserve: number }
+  >()
   for (const a of plan.assets) {
     if (a.type !== 'Guthaben' || !balances.has(a.id)) continue
     const balance = balances.get(a.id)!
@@ -51,6 +55,13 @@ export function savingTotals(plan: Plan, balances: Map<string, number>, pots: Ma
     const restricted = Math.min(funded, assigned.bound)
     const emergencyFunds = Math.min(funded - restricted, assigned.emergency)
     const remainder = Math.max(0, funded - restricted - emergencyFunds)
+    portions.set(a.id, {
+      bound: round(restricted + (a.purpose === 'Zweckgebunden' ? remainder : 0)),
+      emergency: round(emergencyFunds),
+      free: round(emergencyFunds + (a.purpose === 'Freie Ersparnisse' ? remainder : 0)),
+      locked: a.purpose === 'Gebundenes Vermögen' ? round(remainder) : 0,
+      reserve: round(restricted + emergencyFunds),
+    })
     reserve += restricted + emergencyFunds
     emergency += emergencyFunds
     bound += restricted
@@ -77,6 +88,7 @@ export function savingTotals(plan: Plan, balances: Map<string, number>, pots: Ma
   }
   const cash = sum([...balances.values()], (v) => v)
   return {
+    portions,
     shortfalls,
     freeBalances,
     cash,

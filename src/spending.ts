@@ -20,7 +20,15 @@ export function consumption(
   m: string,
   entries: Pick<
     Payment,
-    'id' | 'date' | 'amount' | 'booked' | 'funding' | 'variableCategory' | 'variableTransfer'
+    | 'id'
+    | 'name'
+    | 'account'
+    | 'date'
+    | 'amount'
+    | 'booked'
+    | 'funding'
+    | 'variableCategory'
+    | 'variableTransfer'
   >[],
   covered: Map<string, number>,
   carry: number,

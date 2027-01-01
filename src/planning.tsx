@@ -1,3 +1,6 @@
+import { group, line, type Detail } from './metric.ts'
+import { balanceDetail, forecastDetail, accountDetail } from './details.ts'
+import { Metrics, MetricCell } from './metricDialog.tsx'
 import { planningDay, index } from './model.ts'
 import { useState } from 'react'
 import { Copy, Plus, Trash2 } from 'lucide-react'
@@ -18,21 +21,7 @@ import { monthsToAge } from './retirement.ts'
 import { Profile } from './pension.tsx'
 import { planForecast, contribution } from './finance.ts'
 import { useAccountDetails, ForecastWarnings } from './accounts.tsx'
-import {
-  Add,
-  Chart,
-  Metrics,
-  Section,
-  Row,
-  Select,
-  Money,
-  Empty,
-  dateLabel,
-  Modal,
-  useApp,
-  more,
-  titles,
-} from './ui.tsx'
+import { Add, Chart, Section, Row, Select, Empty, dateLabel, Modal, useApp, more, titles } from './ui.tsx'
 
 import { SpendingSettings } from './variable.tsx'
 const fields = {
@@ -116,13 +105,18 @@ export function Forecast() {
       {details.dialog}
       <Metrics
         items={[
-          ['Gesamtvermögen', last.gross],
-          ['Nettovermögen', last.net],
+          ['Gesamtvermögen', last.gross, balanceDetail(data.plan, last, last.date, 'gross')],
+          ['Nettovermögen', last.net, balanceDetail(data.plan, last, last.date, 'net')],
           ['Guthaben', last.cash, () => details.show(null)],
-          ['Verfügbar', last.available],
-          ['Vorsorgevermögen', last.pensionCapital],
-          ['Schulden', -last.debt],
-          ['Rücklagen', last.reserve],
+          ['Verfügbar', last.available, balanceDetail(data.plan, last, last.date, 'available')],
+          [
+            'Vorsorgevermögen',
+            last.pensionCapital,
+            balanceDetail(data.plan, last, last.date, 'pensionCapital'),
+          ],
+          ['Schulden', -last.debt, balanceDetail(data.plan, last, last.date, 'debt', -1)],
+          ['Ersparnisse', last.savings, balanceDetail(data.plan, last, last.date, 'savings')],
+          ['Rücklagen', last.reserve, balanceDetail(data.plan, last, last.date, 'reserve')],
         ]}
       />
       <Section title="Kontostände" tools={<small>{dateLabel(last.date)}</small>}>
@@ -165,7 +159,9 @@ export function Forecast() {
                   <td>{dateLabel(r.date, { month: 'short', year: 'numeric' })}</td>
                   {(Object.keys(fields) as Key[]).map((k) => (
                     <td key={k}>
-                      <Money value={r[k]} />
+                      <MetricCell
+                        item={[fields[k], r[k], { build: () => forecastDetail(data.plan, r, k) }]}
+                      />
                     </td>
                   ))}
                 </tr>
@@ -262,10 +258,23 @@ export function Scenarios() {
   const current = data.scenarios.find((s) => s.id === active) || data.scenarios[0]
   const all = [{ ...data.plan, name: 'Aktueller Plan', id: '' }, ...data.scenarios]
   const visible = all.filter((p) => !hidden.includes(p.id))
+  const assets = [...new Map(visible.flatMap((p) => p.assets.map((a) => [a.id, a] as const))).values()]
+  const pots = [...new Map(visible.flatMap((p) => p.pots.map((a) => [a.id, a] as const))).values()]
   const result = visible.map((p) => planForecast(data, n || 1, p))
   const last = result.map((rows) => rows.at(-1)!)
   const baseline = last[0]
   const delta = (i: number, value: number) => (difference && i > 0 ? value : 0)
+  function comparison(i: number, previous: number, detail: Detail) {
+    return {
+      ...detail,
+      scenario: visible[i].id || undefined,
+      groups:
+        difference && i > 0
+          ? [...detail.groups, group('Vergleich mit ' + visible[0].name, [line('Basiswert', -previous)])]
+          : detail.groups,
+      subtitle: visible[i].name + ' · ' + last[i].date,
+    }
+  }
   const compare = (id: string) => hide(hidden.includes(id) ? hidden.filter((x) => x !== id) : [...hidden, id])
   return (
     <>
@@ -308,7 +317,7 @@ export function Scenarios() {
           Kontovergleich
           <select value={account} onChange={(e) => setAccount(e.target.value)}>
             <option value="">Gesamtansicht</option>
-            {data.plan.assets.map((a) => (
+            {assets.map((a) => (
               <option key={a.id} value={a.id}>
                 {a.name}
               </option>
@@ -350,44 +359,85 @@ export function Scenarios() {
                   <th>{fields[key]}</th>
                   {last.map((r, i) => (
                     <td key={i}>
-                      <Money value={r[key] - delta(i, baseline[key])} />
-                    </td>
-                  ))}
-                </tr>
-              ))}
-              {data.plan.assets.map((a) => (
-                <tr key={a.id}>
-                  <th>{a.name}</th>
-                  {last.map((r, i) => (
-                    <td key={i}>
-                      <Money
-                        value={
-                          (r.balances.get(a.id) ?? r.assetBalances.get(a.id) ?? 0) -
-                          delta(i, baseline.balances.get(a.id) ?? baseline.assetBalances.get(a.id) ?? 0)
-                        }
+                      <MetricCell
+                        item={[
+                          fields[key],
+                          r[key] - delta(i, baseline[key]),
+                          {
+                            build: () =>
+                              comparison(i, baseline[key], forecastDetail(visible[i], r, key, visible[i].id)),
+                          },
+                        ]}
                       />
                     </td>
                   ))}
                 </tr>
               ))}
-              {data.plan.pots.map((p) => (
-                <tr key={p.id}>
-                  <th>Spartopf · {p.name}</th>
+              {assets.map((a) => (
+                <tr key={a.id}>
+                  <th>{a.name}</th>
                   {last.map((r, i) => (
                     <td key={i}>
-                      <Money value={(r.pots.get(p.id) ?? 0) - delta(i, baseline.pots.get(p.id) ?? 0)} />
+                      <MetricCell
+                        item={[
+                          a.name,
+                          (r.balances.get(a.id) ?? r.assetBalances.get(a.id) ?? 0) -
+                            delta(i, baseline.balances.get(a.id) ?? baseline.assetBalances.get(a.id) ?? 0),
+                          {
+                            build: () =>
+                              comparison(
+                                i,
+                                baseline.balances.get(a.id) ?? baseline.assetBalances.get(a.id) ?? 0,
+                                a.type === 'Guthaben'
+                                  ? accountDetail(r, a.id)
+                                  : {
+                                      groups: [
+                                        group(a.name, [
+                                          line(a.name, r.assetBalances.get(a.id) ?? 0, {
+                                            id: a.id,
+                                            date: r.date,
+                                            category: a.type,
+                                          }),
+                                        ]),
+                                      ],
+                                    },
+                              ),
+                          },
+                        ]}
+                      />
                     </td>
                   ))}
                 </tr>
               ))}
-              <tr>
-                <th>Gesamtvermögen</th>
-                {last.map((r, i) => (
-                  <td key={i}>
-                    <Money value={r.gross - delta(i, baseline.gross)} />
-                  </td>
-                ))}
-              </tr>
+              {pots.map((p) => (
+                <tr key={p.id}>
+                  <th>Spartopf · {p.name}</th>
+                  {last.map((r, i) => (
+                    <td key={i}>
+                      <MetricCell
+                        item={[
+                          p.name,
+                          (r.pots.get(p.id) ?? 0) - delta(i, baseline.pots.get(p.id) ?? 0),
+                          {
+                            build: () =>
+                              comparison(i, baseline.pots.get(p.id) ?? 0, {
+                                groups: [
+                                  group('Spartopf', [
+                                    line(p.name, r.pots.get(p.id) ?? 0, {
+                                      id: p.id,
+                                      account: p.account,
+                                      date: r.date,
+                                    }),
+                                  ]),
+                                ],
+                              }),
+                          },
+                        ]}
+                      />
+                    </td>
+                  ))}
+                </tr>
+              ))}
             </tbody>
           </table>
         </div>

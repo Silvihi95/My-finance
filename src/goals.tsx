@@ -1,9 +1,12 @@
+import { balanceDetail, budgetDetail } from './details.ts'
+import { group, line } from './metric.ts'
+import { Metrics } from './metricDialog.tsx'
 import { planningDay } from './model.ts'
 import { useMemo } from 'react'
 import { newGoal, newPurchase, id, type Purchase } from './model.ts'
 import { planForecast } from './finance.ts'
 import { goalProgress, purchaseCheck } from './targets.ts'
-import { Section, Add, Row, Money, Metrics, dateLabel, useApp, Empty } from './ui.tsx'
+import { Section, Add, Row, Money, dateLabel, useApp, Empty } from './ui.tsx'
 
 export function Milestones({ compact = false }: { compact?: boolean }) {
   const { data, edit } = useApp()
@@ -99,13 +102,45 @@ function PurchaseDetails({ item: p }: { item: Purchase }) {
       </p>
       <Metrics
         items={[
-          ['Ersparnisse nach Kauf', after.savings],
-          ['Notgroschen', after.emergency],
-          ['Monatliche Belastung', rate + p.running],
-          ['Frei im Folgemonat', next.free],
-          ['Nettovermögen nach Kauf', after.net],
-          ['Änderung zum Basisplan', after.net - base.net],
-          ['Guthaben nach 12 Monaten', last.cash],
+          [
+            'Ersparnisse nach Kauf',
+            after.savings,
+            { ...balanceDetail(scenario, after, after.date, 'savings'), readOnly: true },
+          ],
+          [
+            'Notgroschen',
+            after.emergency,
+            { ...balanceDetail(scenario, after, after.date, 'emergency'), readOnly: true },
+          ],
+          [
+            'Monatliche Belastung',
+            rate + p.running,
+            {
+              groups: [
+                group('Monatliche Kosten', [line('Kreditrate', rate), line('Laufende Kosten', p.running)]),
+              ],
+              action: { kind: 'purchases', item: p },
+            },
+          ],
+          ['Frei im Folgemonat', next.free, { ...budgetDetail([next], 'free'), readOnly: true }],
+          [
+            'Nettovermögen nach Kauf',
+            after.net,
+            { ...balanceDetail(scenario, after, after.date, 'net'), readOnly: true },
+          ],
+          [
+            'Änderung zum Basisplan',
+            after.net - base.net,
+            {
+              groups: [group('Nettovermögen', [line('Nach Kauf', after.net), line('Basisplan', -base.net)])],
+              action: { kind: 'purchases', item: p },
+            },
+          ],
+          [
+            'Guthaben nach 12 Monaten',
+            last.cash,
+            { ...balanceDetail(scenario, last, last.date, 'cash'), readOnly: true },
+          ],
         ]}
       />
       {data.plan.assets

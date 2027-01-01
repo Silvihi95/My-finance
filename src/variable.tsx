@@ -1,3 +1,5 @@
+import { consumptionDetail } from './details.ts'
+import { Metrics, MetricButton } from './metricDialog.tsx'
 import { useState } from 'react'
 import { ChevronRight, Plus, ShoppingBag } from 'lucide-react'
 import { monthRows, outlookPlan, paymentAmount, occurrence, isBooked } from './finance.ts'
@@ -23,7 +25,6 @@ import {
   bookingEditor,
   Chart,
   dateLabel,
-  Metrics,
   Modal,
   Money,
   Pager,
@@ -218,26 +219,38 @@ export function SpendingCard({
       }
     >
       <div className="spendingMetrics">
-        <div>
-          <small>Monatsbudget</small>
-          <strong>{rule ? <Money value={limit} /> : 'Offen'}</strong>
-        </div>
-        <div>
-          <small>Tatsächlich</small>
-          <strong>
-            <Money value={actual} />
-          </strong>
-        </div>
-        <div>
-          <small>Geplant</small>
-          <strong>
-            <Money value={planned} />
-          </strong>
-        </div>
-        <div>
-          <small>Verbleibend</small>
-          <strong>{rule ? <Money value={remaining} /> : '–'}</strong>
-        </div>
+        {(
+          [
+            ['Monatsbudget', 'limit'],
+            ['Tatsächlich', 'actual'],
+            ['Geplant', 'planned'],
+            ['Verbleibend', 'remaining'],
+          ] as const
+        ).map(([label, key]) => {
+          const value = budget[key]
+          const inactive = !rule && (key === 'limit' || key === 'remaining')
+          return (
+            <MetricButton
+              key={key}
+              className="spendingValue"
+              item={[
+                label,
+                value,
+                inactive
+                  ? {
+                      groups: [],
+                      subtitle: period,
+                      unconfigured: true,
+                      note: 'Für diesen Monat ist noch kein Budget eingerichtet. Unter „Budget planen“ kannst du die Höhe und das Konto festlegen.',
+                    }
+                  : consumptionDetail([{ date: period + '-01', consumption: budget }], key),
+              ]}
+            >
+              <small>{label}</small>
+              <strong>{inactive ? key === 'limit' ? 'Offen' : '–' : <Money value={value} />}</strong>
+            </MetricButton>
+          )
+        })}
       </div>
       {rule ? (
         <>
@@ -663,10 +676,14 @@ export function VariableExpenses() {
         <Section title="Freizeit & Konsum">
           <Metrics
             items={[
-              ['Jahresbudget', sum(budgets, (b) => b.base)],
-              ['Tatsächlich', sum(budgets, (b) => b.actual)],
-              ['Geplant', sum(budgets, (b) => b.planned)],
-              ['Übertragen ins Sparen', sum(budgets, (b) => b.transferred)],
+              ['Jahresbudget', sum(budgets, (b) => b.base), consumptionDetail(rows, 'base')],
+              ['Tatsächlich', sum(budgets, (b) => b.actual), consumptionDetail(rows, 'actual')],
+              ['Geplant', sum(budgets, (b) => b.planned), consumptionDetail(rows, 'planned')],
+              [
+                'Übertragen ins Sparen',
+                sum(budgets, (b) => b.transferred),
+                consumptionDetail(rows, 'transferred'),
+              ],
             ]}
           />
           <Chart

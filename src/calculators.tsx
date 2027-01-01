@@ -1,10 +1,12 @@
+import { group, line, signed, type Line } from './metric.ts'
+import { Metrics, LoanTable } from './metricDialog.tsx'
 import { planningDay } from './model.ts'
 import { useState } from 'react'
 import { Copy, GitCompareArrows } from 'lucide-react'
 import { type Car, id, newCar, newLoan, today } from './model.ts'
 import { schedule, carLoan, carCosts } from './loans.ts'
 import { vehicleScenario, ledger } from './finance.ts'
-import { Add, Metrics, Section, Select, Money, Empty, dateLabel, Modal, useApp } from './ui.tsx'
+import { Add, Section, Select, Money, Empty, dateLabel, Modal, useApp } from './ui.tsx'
 
 export function Loans() {
   const { data, edit } = useApp()
@@ -25,6 +27,39 @@ export function Loans() {
         const debt = book.debt(today(), false, l.id)
         const base = schedule({ ...l, extras: [] })
         const next = result.rows.find((r) => r.date >= planningDay(data))
+        const action = purchase
+          ? { kind: 'payments' as const, item: purchase }
+          : { kind: 'loans' as const, item: l }
+        const part = (name: string, amount: number, date = next?.date ?? result.last) =>
+          line(name, amount, {
+            date,
+            category: l.type,
+            account: l.account,
+            id: l.id,
+            loan: true,
+            booked: date <= today() && (l.paid.includes(date) || date <= l.bookedUntil),
+          })
+        const detail = (title: string, lines: Line[]) => ({
+          groups: [group(title, lines)],
+          action,
+          subtitle: l.name,
+        })
+        const monthly = [
+          part('Zinsen', next?.interest ?? 0),
+          part('Reguläre Tilgung', (next?.installment ?? 0) - (next?.interest ?? 0)),
+        ]
+        const costs = result.rows.map((r) => part('Zinsen', r.interest, r.date))
+        const principal = part('Kreditbetrag', l.amount - l.down, l.date)
+        const paid = result.rows.filter(
+          (r) => r.date <= today() && (l.paid.includes(r.date) || r.date <= l.bookedUntil),
+        )
+        const repayments = paid.length ? paid.map((r) => part('Tilgung', r.principal, r.date)) : []
+        const outstanding = debt || paid.length ? [principal, ...signed(repayments, -1)] : []
+        const final = result.rows.at(-1)!
+        const redirect = l.redirect.map((s) =>
+          part('Weitergeleitete Sparrate', (-result.monthly * s.percent) / 100, result.last),
+        )
+
         return (
           <Section
             key={l.id}
@@ -45,19 +80,51 @@ export function Loans() {
             </p>
             <Metrics
               items={[
-                ['Monatsrate', next?.installment ?? 0],
-                ['Zinsanteil', next?.interest ?? 0],
-                ['Tilgungsanteil', next?.principal ?? 0],
-                ['Zinsersparnis', base.interest - result.interest],
+                ['Monatsrate', next?.installment ?? 0, detail('Reguläre Rate', monthly)],
+                ['Zinsanteil', next?.interest ?? 0, detail('Zinsen', [monthly[0]])],
+                [
+                  'Tilgungsanteil',
+                  next?.principal ?? 0,
+                  detail('Tilgung', [
+                    monthly[1],
+                    part('Sondertilgung', next?.special ?? 0),
+                    part('Schlussrate', next?.final ?? 0),
+                  ]),
+                ],
+                [
+                  'Zinsersparnis',
+                  base.interest - result.interest,
+                  detail('Zinsvergleich', [
+                    part('Ohne Sondertilgung', base.interest),
+                    part('Mit Sondertilgung', -result.interest),
+                  ]),
+                ],
                 [
                   'Frei nach Kreditende',
                   result.monthly * (1 - l.redirect.reduce((v, s) => v + s.percent, 0) / 100),
+                  detail('Nach Kreditende', [part('Monatsrate', result.monthly, result.last), ...redirect]),
                 ],
-                ['Restschuld', debt],
-                ['Zinskosten', result.interest],
-                ['Gebühren', l.fee],
-                ['Gesamtrückzahlung', result.total],
-                ['Letzte Zahlung', result.rows.at(-1)!.total],
+                ['Restschuld', debt, detail('Restschuld', outstanding)],
+                ['Zinskosten', result.interest, detail('Zinsen nach Fälligkeit', costs)],
+                ['Gebühren', l.fee, detail('Einmalige Gebühr', [part('Gebühr', l.fee, l.date)])],
+                [
+                  'Gesamtrückzahlung',
+                  result.total,
+                  detail(
+                    'Alle Zahlungen',
+                    result.rows.map((r) => part('Kreditrate', r.total, r.date)),
+                  ),
+                ],
+                [
+                  'Letzte Zahlung',
+                  final.total,
+                  detail('Letzte Rate', [
+                    part('Rate', final.installment, final.date),
+                    part('Sondertilgung', final.special, final.date),
+                    part('Schlussrate', final.final, final.date),
+                    part('Gebühr', final.fee, final.date),
+                  ]),
+                ],
               ]}
             />
             <p>
@@ -66,56 +133,7 @@ export function Loans() {
             </p>
             <details>
               <summary>Tilgungsplan · {result.rows.length} Monate</summary>
-              <div className="scroll">
-                <table>
-                  <thead>
-                    <tr>
-                      {[
-                        'Fälligkeit',
-                        'Rate',
-                        'Zinsen',
-                        'Sondertilgung',
-                        'Schlussrate',
-                        'Gebühr',
-                        'Tilgung',
-                        'Gesamt',
-                        'Restschuld',
-                      ].map((h) => (
-                        <th key={h}>{h}</th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {result.rows
-                      .filter((r) => r.date >= data.startDate)
-                      .map((r) => (
-                        <tr key={r.date}>
-                          <td>
-                            {dateLabel(r.date)}{' '}
-                            {r.date <= today() &&
-                              (l.paid.includes(r.date) || r.date <= l.bookedUntil
-                                ? ' · Gebucht'
-                                : ' · Offen')}
-                          </td>
-                          {[
-                            r.installment,
-                            r.interest,
-                            r.special,
-                            r.final,
-                            r.fee,
-                            r.principal,
-                            r.total,
-                            r.balance,
-                          ].map((n, i) => (
-                            <td key={i}>
-                              <Money value={n} />
-                            </td>
-                          ))}
-                        </tr>
-                      ))}
-                  </tbody>
-                </table>
-              </div>
+              <LoanTable result={result} start={data.startDate} />
             </details>
           </Section>
         )
@@ -215,6 +233,13 @@ export function Cars() {
       )}
       {cars.map((c) => {
         const loan = carLoan(c, today())
+        const costs = carCosts(c, c.years, planningDay(data))
+        const detail = (title: string, lines: Line[]) => ({
+          groups: [group(title, lines)],
+          subtitle: c.name,
+          action: { kind: 'cars' as const, item: c },
+        })
+        const term = loan ? schedule(loan) : null
         return (
           <Section
             key={c.id}
@@ -226,11 +251,46 @@ export function Cars() {
             </p>
             <Metrics
               items={[
-                ['Fahrzeugwert', c.price],
-                ['Listenpreis', c.list],
-                ['Kreditbetrag', loan ? loan.amount - loan.down : 0],
-                ['Kreditrate', loan ? schedule(loan).monthly : 0],
-                ['Kosten über Haltedauer', carCosts(c, c.years, planningDay(data)).total],
+                ['Fahrzeugwert', c.price, detail('Fahrzeug', [line(c.name, c.price)])],
+                ['Listenpreis', c.list, detail('Listenpreis', [line(c.name, c.list)])],
+                [
+                  'Kreditbetrag',
+                  loan ? loan.amount - loan.down : 0,
+                  detail(
+                    'Finanzierung',
+                    loan
+                      ? [
+                          line('Kaufpreis', c.price),
+                          line('Altkredit', c.existingDebt ?? 0),
+                          line('Eigenkapital', -c.capital),
+                          line('Inzahlungnahme', -c.trade),
+                        ]
+                      : [],
+                  ),
+                ],
+                [
+                  'Kreditrate',
+                  term?.monthly ?? 0,
+                  detail(
+                    'Monatsrate',
+                    term
+                      ? [
+                          line('Zinsen', term.rows[0].interest),
+                          line('Reguläre Tilgung', term.monthly - term.rows[0].interest),
+                        ]
+                      : [],
+                  ),
+                ],
+                [
+                  'Kosten über Haltedauer',
+                  costs.total,
+                  detail('Kosten über ' + c.years + ' Jahre', [
+                    line('Wertverlust', costs.loss),
+                    line('Zinsen und Gebühren', costs.finance),
+                    line('Unterhalt', costs.annual * c.years),
+                    line('Einmalige Kosten', costs.once),
+                  ]),
+                ],
               ]}
             />
             <div className="tools">

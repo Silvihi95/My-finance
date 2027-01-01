@@ -1,6 +1,7 @@
 import { useState } from 'react'
-import { type AccountMovement, monthRows, outlookPlan } from './finance.ts'
-import { month, sum, type Asset } from './model.ts'
+import { type AccountMovement, monthRows, outlookPlan, atDate } from './finance.ts'
+import { month, sum, type Asset, newPayment } from './model.ts'
+import { Financing } from './metricDialog.tsx'
 import { bookingEditor, dateLabel, Modal, Money, more, Pager, Row, useApp } from './ui.tsx'
 
 type Month = ReturnType<typeof monthRows>[number]
@@ -14,16 +15,20 @@ const groups: AccountMovement['group'][] = [
 ]
 
 export function useAccountDetails(period: string) {
-  const [selected, select] = useState<{ account: Asset | null; period: string }>()
+  const [selected, select] = useState<{
+    account: Asset | null
+    period: string
+    snapshot?: boolean
+    scenario?: string
+  }>()
   return {
-    show: (account: Asset | null, m = period) => select({ account, period: m }),
-    dialog: selected !== undefined && (
-      <AccountDetails account={selected.account} period={selected.period} close={() => select(undefined)} />
-    ),
+    show: (account: Asset | null, m = period, snapshot = false, scenario?: string) =>
+      select({ account, period: m, snapshot, scenario }),
+    dialog: selected !== undefined && <AccountDetails {...selected} close={() => select(undefined)} />,
   }
 }
 
-export function ForecastWarnings({ rows }: { rows: Month[] }) {
+export function ForecastWarnings({ rows }: { rows: Pick<Month, 'warnings'>[] }) {
   const warnings = [...new Set(rows.flatMap((row) => row.warnings))]
   if (!warnings.length) return null
   return (
@@ -39,16 +44,28 @@ export function ForecastWarnings({ rows }: { rows: Month[] }) {
 function AccountDetails({
   account,
   period,
+  snapshot,
+  scenario,
   close,
 }: {
   account: Asset | null
   period: string
+  snapshot?: boolean
+  scenario?: string
   close: () => void
 }) {
   const { data, edit } = useApp()
-  const { plan } = data
+  const plan = data.scenarios.find((s) => s.id === scenario) ?? data.plan
   const [m, set] = useState(period)
-  const row = monthRows(outlookPlan(plan, data.outlook), [m])[0]
+  const [loan, openLoan] = useState<AccountMovement>()
+  const current = snapshot && m === period ? atDate(data) : undefined
+  const row = current
+    ? { ...current.snap, date: current.date, estimated: current.projected }
+    : monthRows(outlookPlan(plan, data.outlook), [m])[0]
+  const open = (id: string, date: string) => {
+    const target = bookingEditor(plan, id, date)
+    if (target) edit({ ...target, scenario })
+  }
   const movements = row.movements.filter((entry) => !account || entry.account === account.id)
   const opening = account
     ? row.openingBalances.get(account.id)
@@ -59,6 +76,7 @@ function AccountDetails({
     <Modal title={'Kontostand · ' + (account?.name || 'Alle Konten')} close={close}>
       <div className="accountDetails">
         <Pager period={m} set={set} />
+        {scenario && <p>{data.scenarios.find((s) => s.id === scenario)?.name}</p>}
         <ForecastWarnings rows={[row]} />
         {closing === undefined ? (
           <p>Für diesen Monat liegt kein Anfangsbestand vor.</p>
@@ -84,12 +102,17 @@ function AccountDetails({
                       title={entry.name}
                       amount={entry.amount}
                       click={
-                        entry.assumption ? undefined : () => edit(bookingEditor(plan, entry.id, entry.date))
+                        entry.assumption
+                          ? undefined
+                          : entry.loan
+                            ? () => openLoan(entry)
+                            : () => open(entry.id, entry.date)
                       }
                       detail={[
                         dateLabel(entry.date),
+                        entry.category,
                         entry.assumption ? 'Planwert · keine Buchung' : entry.booked ? 'Gebucht' : 'Geplant',
-                        !account && name(entry.account),
+                        name(entry.account),
                         entry.other && (entry.amount < 0 ? 'An ' : 'Von ') + name(entry.other),
                       ]
                         .filter(Boolean)
@@ -103,14 +126,32 @@ function AccountDetails({
             })}
             <div className="balanceTotal">
               <span>
-                Berechneter Monatsendbestand {!row.estimated && '· Verbucht bis ' + dateLabel(row.date)}
+                {current ? 'Bestand am ' + dateLabel(row.date) : 'Berechneter Monatsendbestand'}{' '}
+                {!current && !row.estimated && '· Verbucht bis ' + dateLabel(row.date)}
               </span>
               <Money value={closing} />
             </div>
           </>
         )}
-        {account && (
-          <button onClick={() => edit(bookingEditor(plan, account.id, row.date))}>Konto bearbeiten</button>
+        {account && <button onClick={() => open(account.id, row.date)}>Konto bearbeiten</button>}
+        <button
+          onClick={() =>
+            edit({
+              kind: 'payments',
+              item: {
+                ...newPayment(),
+                account: account?.id ?? plan.defaultAccount,
+                interval: 'Einmalig',
+                date: row.date,
+              },
+              scenario,
+            })
+          }
+        >
+          Buchung hinzufügen
+        </button>
+        {loan && (
+          <Financing id={loan.id} date={loan.date} scenario={scenario} close={() => openLoan(undefined)} />
         )}
       </div>
     </Modal>

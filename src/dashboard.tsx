@@ -1,3 +1,4 @@
+import { budgetDetail, balanceDetail } from './details.ts'
 import { planningDay } from './model.ts'
 import { Trends, BudgetRing } from './insights.tsx'
 import { Milestones } from './goals.tsx'
@@ -43,7 +44,7 @@ import {
   type Pot,
 } from './model.ts'
 import { ledger, targetDate, atDate, monthTimeline, outlookPlan, planForecast, isSalary } from './finance.ts'
-import { Section, Modal, Empty, Row, Money, Add, dateLabel, useApp, more, Metrics } from './ui.tsx'
+import { Section, Modal, Empty, Row, Money, Add, dateLabel, useApp, more } from './ui.tsx'
 
 const icons: Record<string, typeof House> = {
   Miete: House,
@@ -139,7 +140,8 @@ function Valuation() {
     </div>
   )
 }
-function SavingsByAccount({ shares }: { shares: Map<string, number> }) {
+function SavingsByAccount({ row }: { row: import('./details.ts').Month }) {
+  const shares = row.savingByAccount
   const { data } = useApp()
   const { plan } = data
   return (
@@ -147,11 +149,26 @@ function SavingsByAccount({ shares }: { shares: Map<string, number> }) {
       <summary>Sparraten nach Banken</summary>
       {[...shares].map(([key, v]) => {
         const a = plan.assets.find((a) => a.id === key)
-        return <Row key={key} title={a?.name || 'Ohne Konto'} detail={a?.bank || ''} amount={v} />
+        return (
+          <MetricButton
+            key={key}
+            className="row"
+            item={[
+              a?.name || 'Ohne Konto',
+              v,
+              {
+                groups: [
+                  { title: 'Sparraten', lines: row.lines.saving.filter((e) => e.destination === key) },
+                ],
+              },
+            ]}
+          />
+        )
       })}
     </details>
   )
 }
+import { Metrics, MetricButton } from './metricDialog.tsx'
 import { SpendingCard } from './variable.tsx'
 export function Dashboard() {
   const { data, go, examples, update } = useApp()
@@ -218,24 +235,37 @@ export function Dashboard() {
     Vermögen: (
       <div className="hero">
         <div className="heroLabel">Nettovermögen</div>
-        <button className="heroTotal" onClick={() => go('Vermögen')}>
+        <MetricButton
+          className="heroTotal"
+          item={['Nettovermögen', snap.net, balanceDetail(plan, snap, date, 'net')]}
+        >
           {known ? <Money value={snap.net} /> : 'Kein Bestand'}
-        </button>
+        </MetricButton>
         <div className="heroDetails">
           {(
             [
-              ['Guthaben', snap.cash, Wallet, 'Vermögen'],
-              ['Anlagen', snap.assets, ChartNoAxesCombined, 'Vermögen'],
-              ['Offene Kredite', snap.debt, Landmark, 'Kredite'],
+              ['Guthaben', snap.cash, Wallet, 'cash'],
+              ['Anlagen', snap.assets, ChartNoAxesCombined, 'assets'],
+              ['Offene Kredite', snap.debt, Landmark, 'debt'],
             ] as const
-          ).map(([label, v, Icon, page]) => (
-            <button key={label} onClick={() => (label === 'Guthaben' ? details.show(null) : go(page))}>
+          ).map(([label, v, Icon, key]) => (
+            <MetricButton
+              key={label}
+              className=""
+              item={[
+                label,
+                v,
+                key === 'cash'
+                  ? () => details.show(null, month(date), true)
+                  : balanceDetail(plan, snap, date, key),
+              ]}
+            >
               <small>
                 <Icon />
                 {label}
               </small>
               <b>{known ? <Money value={v} /> : '–'}</b>
-            </button>
+            </MetricButton>
           ))}
         </div>
       </div>
@@ -248,10 +278,18 @@ export function Dashboard() {
         </div>
         <div className="stats">
           {stats.map(([label, value, Icon], i) => (
-            <button
+            <MetricButton
               key={label}
               className="card stat"
-              onClick={() => go(i === 4 ? 'Spartöpfe' : i === 2 ? 'Kredite' : 'Haushaltsbuch')}
+              item={[
+                label,
+                value,
+                budgetDetail(
+                  [m],
+                  (['income', 'fixed', 'credit', 'variable', 'saving', 'potential', 'free'] as const)[i],
+                  i >= 1 && i <= 3 ? -1 : 1,
+                ),
+              ]}
             >
               <span className="statLabel">
                 <span className={'symbol s' + [0, 1, 1, 1, 2, 0, 3][i]}>
@@ -262,11 +300,14 @@ export function Dashboard() {
               <strong>
                 <Money value={value} negative={(i === 1 || i === 2 || i === 3) && value > 0} />
               </strong>
-            </button>
+            </MetricButton>
           ))}
         </div>
         {m.wealthPurchases > 0 && (
-          <Row title={wealthTitle} detail="" amount={-m.wealthPurchases} click={() => go('Haushaltsbuch')} />
+          <MetricButton
+            className="row"
+            item={[wealthTitle, -m.wealthPurchases, budgetDetail([m], 'wealth')]}
+          />
         )}
       </div>
     ),
@@ -292,26 +333,31 @@ export function Dashboard() {
                 a.bank,
                 a.accountType,
                 a.purpose,
+                !data.actual && !data.asOf && 'Monatsende',
                 a.date > date ? 'Geplant ab ' + dateLabel(a.date) : '',
               ]
                 .filter(Boolean)
                 .join(' · ')}
-              amount={snap.balances.get(a.id)}
+              amount={data.actual || data.asOf ? snap.balances.get(a.id) : m.balances.get(a.id)}
               icon={<AccountIcon asset={a} />}
-              click={() => details.show(a)}
+              click={() => details.show(a, month(date), Boolean(data.actual || data.asOf))}
             />
           ))}
         <UnassignedBookings />
         {!plan.assets.some((a) => a.type === 'Guthaben') && (
           <Add kind="assets" item={{ ...newAsset(), date: planningDay(data) }} />
         )}
-        <Row title="Gesamtvermögen" detail="" amount={snap.gross} click={() => go('Vermögen')} />
-        <Row title="Wertpapiere" detail="" amount={stock} click={() => go('Vermögen')} />
-        <Row
-          title="Altersvorsorge"
-          detail=""
-          amount={snap.pensionCapital}
-          click={() => go('Altersvorsorge')}
+        <MetricButton
+          className="row"
+          item={['Gesamtvermögen', snap.gross, balanceDetail(plan, snap, date, 'gross')]}
+        />
+        <MetricButton
+          className="row"
+          item={['Wertpapiere', stock, balanceDetail(plan, snap, date, 'stock')]}
+        />
+        <MetricButton
+          className="row"
+          item={['Altersvorsorge', snap.pensionCapital, balanceDetail(plan, snap, date, 'pensionCapital')]}
         />
       </Section>
     ),
@@ -324,36 +370,59 @@ export function Dashboard() {
           </button>
         }
       >
-        <SavingsByAccount shares={m.savingByAccount} />
+        <SavingsByAccount row={m} />
         <div className="savingPair">
-          <button onClick={() => go('Spartöpfe')}>
+          <MetricButton
+            className=""
+            item={['Aktuelle Ersparnisse', snap.savings, balanceDetail(plan, snap, date, 'savings')]}
+          >
             <small>{data.actual ? 'Heute' : dateLabel(date)}</small>
             <strong>
               <Money value={snap.savings} />
             </strong>
-          </button>
-          <button onClick={() => go('Finanzprognose')}>
+          </MetricButton>
+          <MetricButton
+            className=""
+            item={[
+              'Ersparnisprognose',
+              projected.savings,
+              balanceDetail(projectedPlan, projected, projected.date, 'savings'),
+            ]}
+          >
             <small>Zum {dateLabel(projected.date)} · Schätzung</small>
             <strong>
               <Money value={projected.savings} />
             </strong>
-          </button>
+          </MetricButton>
         </div>
-        <Row
-          title="Frei verfügbare Rücklagen"
-          detail=""
-          amount={snap.freeSavings}
-          click={() => go('Spartöpfe')}
+        <MetricButton
+          className="row"
+          item={[
+            'Frei verfügbare Rücklagen',
+            snap.freeSavings,
+            balanceDetail(plan, snap, date, 'freeSavings'),
+          ]}
         />
-        <Row
-          title="Langfristiger Vermögensaufbau"
-          detail=""
-          amount={snap.locked + stock + snap.pensionCapital}
-          click={() => go('Vermögen')}
+        <MetricButton
+          className="row"
+          item={[
+            'Langfristiger Vermögensaufbau',
+            snap.locked + stock + snap.pensionCapital,
+            balanceDetail(plan, snap, date, 'longTerm'),
+          ]}
         />
-        <Row title="Zweckgebunden" detail="" amount={snap.bound} click={() => go('Spartöpfe')} />
-        <Row title="Notgroschen" detail="" amount={snap.emergency} click={() => go('Spartöpfe')} />
-        <Row title="Verfügbares Guthaben" detail="" amount={snap.available} click={() => go('Vermögen')} />
+        <MetricButton
+          className="row"
+          item={['Zweckgebunden', snap.bound, balanceDetail(plan, snap, date, 'bound')]}
+        />
+        <MetricButton
+          className="row"
+          item={['Notgroschen', snap.emergency, balanceDetail(plan, snap, date, 'emergency')]}
+        />
+        <MetricButton
+          className="row"
+          item={['Verfügbares Guthaben', snap.available, balanceDetail(plan, snap, date, 'available')]}
+        />
         {snap.available < data.reserve && <p className="notice">Mindestreserve unterschritten</p>}
       </Section>
     ),
@@ -556,14 +625,14 @@ export function Assets() {
       {known && (
         <Metrics
           items={[
-            ['Gesamtvermögen', snap.gross],
-            ['Nettovermögen', snap.net],
-            ['Verfügbares Guthaben', snap.available],
-            ['Vorsorgevermögen', snap.pensionCapital],
-            ['Aktien', stock],
-            ['Sonstige Anlagen', snap.assets - stock],
-            ['Guthaben', snap.cash, () => details.show(null)],
-            ['Offene Kredite', -snap.debt],
+            ['Gesamtvermögen', snap.gross, balanceDetail(data.plan, snap, date, 'gross')],
+            ['Nettovermögen', snap.net, balanceDetail(data.plan, snap, date, 'net')],
+            ['Verfügbares Guthaben', snap.available, balanceDetail(data.plan, snap, date, 'available')],
+            ['Vorsorgevermögen', snap.pensionCapital, balanceDetail(data.plan, snap, date, 'pensionCapital')],
+            ['Aktien', stock, balanceDetail(data.plan, snap, date, 'stock')],
+            ['Sonstige Anlagen', snap.assets - stock, balanceDetail(data.plan, snap, date, 'other')],
+            ['Guthaben', snap.cash, () => details.show(null, month(date), true)],
+            ['Offene Kredite', -snap.debt, balanceDetail(data.plan, snap, date, 'debt', -1)],
           ]}
         />
       )}
@@ -601,7 +670,9 @@ export function Assets() {
                 (a.end ? ' · Verkauf ' + dateLabel(a.end) : '') +
                 (a.growth ? ' · ' + a.growth.toLocaleString('de-DE') + ' % p. a.' : '')
               }
-              click={() => (a.type === 'Guthaben' ? details.show(a) : edit({ kind: 'assets', item: a }))}
+              click={() =>
+                a.type === 'Guthaben' ? details.show(a, month(date), true) : edit({ kind: 'assets', item: a })
+              }
             >
               {a.type === 'Guthaben' && snap.balances.get(a.id) !== snap.freeBalances.get(a.id) && (
                 <small>
@@ -650,14 +721,15 @@ export function Assets() {
 export function Pots() {
   const { data } = useApp()
   const { pots } = data.plan
-  const { snap } = atDate(data)
+  const { snap, date } = atDate(data)
+  const monthly = planForecast(data, 1)
   return (
     <>
       <Metrics
         items={[
-          ['Notgroschen', snap.emergency],
-          ['Zweckgebunden', snap.bound],
-          ['Monatliche Einzahlung', planForecast(data, 1)[0].saving],
+          ['Notgroschen', snap.emergency, balanceDetail(data.plan, snap, date, 'emergency')],
+          ['Zweckgebunden', snap.bound, balanceDetail(data.plan, snap, date, 'bound')],
+          ['Monatliche Einzahlung', monthly[0].saving, budgetDetail(monthly, 'saving')],
         ]}
       />
       {snap.shortfalls.size > 0 && (

@@ -164,7 +164,11 @@ export function EditorDialog({ editor, close }: { editor: Editor; close: () => v
       }
       if (kind === 'payments' && p.funding.length && !allocation({ ...p, amount: share(p) }).budget)
         (result.data as Payment).account = ''
-      if (single) copy.payments.push({ ...(result.data as Payment), id: id() })
+      if (single) {
+        const override = result.data as Payment
+        if (!override.booked) delete override.planned
+        copy.payments.push({ ...override, id: id() })
+      }
       else if (index < 0) rows.push(result.data as never)
       else rows[index] = result.data as never
       if (

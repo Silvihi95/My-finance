@@ -1,8 +1,11 @@
+import { budgetDetail, balanceDetail, accountDetail, type Month, type BudgetKey } from './details.ts'
+import { group, line } from './metric.ts'
+import { Metrics, MetricButton, MetricCell, type MetricItem } from './metricDialog.tsx'
 import { planningDay } from './model.ts'
 import { useState } from 'react'
 import { month, shift, newPayment, sum, round } from './model.ts'
 import { monthRows, ledger, outlookPlan } from './finance.ts'
-import { Section, Row, Chart, Metrics, Money, Pager, Add, useApp, periodLabel } from './ui.tsx'
+import { Section, Row, Chart, Money, Pager, Add, useApp, periodLabel } from './ui.tsx'
 import { MonthEvents } from './book.tsx'
 import { wealthTitle } from './funding.ts'
 import { useAccountDetails, ForecastWarnings } from './accounts.tsx'
@@ -52,33 +55,42 @@ export function Year() {
   const totals = sum(rows, (r) => r.income)
   const expense = sum(rows, (r) => r.fixed + r.variable)
   const accountList = plan.assets.filter((a) => a.type === 'Guthaben')
-  const columns: [string, (r: (typeof rows)[number]) => number][] = [
-    ['Einnahmen', (r) => r.income],
-    ['Davon Sonderzahlungen', (r) => r.bonus],
-    ['Fixkosten ohne Kredite', (r) => r.fixed - r.credit],
-    ['Sonstige variable Kosten', (r) => round(r.variable - r.leisure)],
-    ['Freizeit & Konsum', (r) => r.leisure],
-    ['Davon Anschaffungen', (r) => r.purchases],
-    ['Kreditraten', (r) => r.credit],
-    ['Davon Sonder- und Schlussraten', (r) => r.special],
-    ['Sparrate', (r) => r.saving],
-    ['Zusätzliches Sparpotenzial', (r) => Math.max(0, r.free)],
-    ['Frei verfügbar', (r) => r.free],
-    ['Ersparnisse', (r) => r.savings],
-    ['Guthaben', (r) => (selectedAccount ? (r.balances.get(selectedAccount) ?? 0) : r.cash)],
+  type Column = [string, (r: Month) => number, (r: Month) => import('./metric.ts').Detail]
+  const budget =
+    (key: BudgetKey, sign = 1) =>
+    (r: Month) =>
+      budgetDetail([r], key, sign)
+  const columns: Column[] = [
+    ['Einnahmen', (r) => r.income, budget('income')],
+    ['Davon Sonderzahlungen', (r) => r.bonus, budget('bonus')],
+    ['Fixkosten ohne Kredite', (r) => r.fixed - r.credit, budget('fixed', -1)],
+    [
+      'Sonstige variable Kosten',
+      (r) => round(r.variable - r.leisure),
+      (r) => ({ groups: [group('Sonstige variable Kosten', r.lines.variable)] }),
+    ],
+    ['Freizeit & Konsum', (r) => r.leisure, budget('leisure', -1)],
+    ['Davon Anschaffungen', (r) => r.purchases, budget('purchases')],
+    ['Kreditraten', (r) => r.credit, budget('credit', -1)],
+    ['Davon Sonder- und Schlussraten', (r) => r.special, budget('special')],
+    ['Sparrate', (r) => r.saving, budget('saving')],
+    ['Zusätzliches Sparpotenzial', (r) => r.potential, budget('potential')],
+    ['Frei verfügbar', (r) => r.free, budget('free')],
+    ['Ersparnisse', (r) => r.savings, (r) => balanceDetail(plan, r, r.date, 'savings')],
+    [
+      'Guthaben',
+      (r) => (selectedAccount ? (r.balances.get(selectedAccount) ?? 0) : r.cash),
+      (r) => (selectedAccount ? accountDetail(r, selectedAccount) : balanceDetail(plan, r, r.date, 'cash')),
+    ],
     ...accountList
       .filter((a) => !selectedAccount || a.id === selectedAccount)
-      .map(
-        (a) =>
-          [a.name, (r: (typeof rows)[number]) => r.balances.get(a.id) ?? 0] as [
-            string,
-            (r: (typeof rows)[number]) => number,
-          ],
-      ),
-    ['Nettovermögen', (r) => r.net],
+      .map((a): Column => [a.name, (r) => r.balances.get(a.id) ?? 0, (r) => accountDetail(r, a.id)]),
+    ['Nettovermögen', (r) => r.net, (r) => balanceDetail(plan, r, r.date, 'net')],
   ]
-  if (rows.some((r) => r.wealthPurchases)) columns.splice(6, 0, [wealthTitle, (r) => r.wealthPurchases])
-  if (rows.some((r) => r.financed)) columns.splice(6, 0, ['Kreditfinanzierung', (r) => r.financed])
+  if (rows.some((r) => r.wealthPurchases))
+    columns.splice(6, 0, [wealthTitle, (r) => r.wealthPurchases, budget('wealth', -1)])
+  if (rows.some((r) => r.financed))
+    columns.splice(6, 0, ['Kreditfinanzierung', (r) => r.financed, budget('financed')])
   const firstBalance = columns.findIndex(([label]) => label === 'Ersparnisse')
   return (
     <>
@@ -109,14 +121,27 @@ export function Year() {
       </p>
       <Metrics
         items={[
-          ['Einnahmen', totals],
-          ['Ausgaben im Monatsbudget', -expense],
-          ['Sparraten', sum(rows, (r) => r.saving)],
-          ['Frei verfügbar', sum(rows, (r) => r.free)],
-          ['Tatsächlich gespart', values[3]],
-          ['Ø Ausgaben pro Monat', values[4]],
+          ['Einnahmen', totals, budgetDetail(rows, 'income')],
+          ['Ausgaben im Monatsbudget', -expense, budgetDetail(rows, 'expenses')],
+          ['Sparraten', sum(rows, (r) => r.saving), budgetDetail(rows, 'saving')],
+          ['Frei verfügbar', sum(rows, (r) => r.free), budgetDetail(rows, 'free')],
+          ['Tatsächlich gespart', values[3], budgetDetail(rows, 'paidSaving')],
+          ['Ø Ausgaben pro Monat', values[4], budgetDetail(rows, 'average', -1)],
           ...(rows[0].known && rows.at(-1)!.known
-            ? [['Vermögensänderung', values[5]] as [string, number]]
+            ? [
+                [
+                  'Vermögensänderung',
+                  values[5],
+                  {
+                    groups: [
+                      group('Nettovermögen', [
+                        line('Jahresende', rows.at(-1)!.net),
+                        line('Erster Monatsendstand', -rows[0].net),
+                      ]),
+                    ],
+                  },
+                ] as MetricItem,
+              ]
             : []),
           ...(rows.at(-1)!.known
             ? ([
@@ -125,8 +150,12 @@ export function Year() {
                   rows.at(-1)!.cash,
                   () => details.show(null, month(rows.at(-1)!.date)),
                 ],
-                ['Nettovermögen im Dezember', rows.at(-1)!.net],
-              ] as [string, number, (() => void)?][])
+                [
+                  'Nettovermögen im Dezember',
+                  rows.at(-1)!.net,
+                  balanceDetail(plan, rows.at(-1)!, rows.at(-1)!.date, 'net'),
+                ],
+              ] as MetricItem[])
             : []),
         ]}
       />
@@ -147,14 +176,17 @@ export function Year() {
               <summary>
                 {periodLabel(months[i])} · <Money value={r.free} />
               </summary>
-              {columns.map(([label, value], j) => (
-                <Row
-                  key={j}
-                  title={label}
-                  detail=""
-                  amount={!r.known && j >= firstBalance ? undefined : value(r)}
-                />
-              ))}
+              {columns.map(([label, value, detail], j) =>
+                !r.known && j >= firstBalance ? (
+                  <Row key={j} title={label} detail="–" />
+                ) : (
+                  <MetricButton
+                    className="row"
+                    key={j}
+                    item={[label, value(r), { build: () => detail(r) }]}
+                  />
+                ),
+              )}
               <button onClick={() => select(months[i])}>Monat bearbeiten</button>
             </details>
           ))}
@@ -177,8 +209,14 @@ export function Year() {
                       {periodLabel(months[i])}
                     </button>
                   </th>
-                  {columns.map(([, value], j) => (
-                    <td key={j}>{!r.known && j >= firstBalance ? '–' : <Money value={value(r)} />}</td>
+                  {columns.map(([label, value, detail], j) => (
+                    <td key={j}>
+                      {!r.known && j >= firstBalance ? (
+                        '–'
+                      ) : (
+                        <MetricCell item={[label, value(r), { build: () => detail(r) }]} />
+                      )}
+                    </td>
                   ))}
                 </tr>
               ))}
