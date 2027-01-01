@@ -1,15 +1,22 @@
-import { balanceDetail, budgetDetail } from './details.ts'
+import {
+  balanceDetail,
+  budgetDetail,
+  accountDetail,
+  potDetail,
+  differenceDetail,
+  type BalanceKey,
+} from './details.ts'
 import { group, line } from './metric.ts'
-import { Metrics } from './metricDialog.tsx'
-import { planningDay } from './model.ts'
+import { Metrics, MetricButton } from './metricDialog.tsx'
+import { planningDay, today } from './model.ts'
 import { useMemo } from 'react'
 import { newGoal, newPurchase, id, type Purchase } from './model.ts'
-import { planForecast } from './finance.ts'
+import { planForecast, outlookPlan } from './finance.ts'
 import { goalProgress, purchaseCheck } from './targets.ts'
 import { Section, Add, Row, Money, dateLabel, useApp, Empty } from './ui.tsx'
 
 export function Milestones({ compact = false }: { compact?: boolean }) {
-  const { data, edit } = useApp()
+  const { data } = useApp()
   const plan = data.plan
   const rows = useMemo(
     () => (plan.goals.length ? planForecast(data, 120) : []),
@@ -19,8 +26,67 @@ export function Milestones({ compact = false }: { compact?: boolean }) {
     <Section title="Meilensteine" tools={<Add kind="goals" item={newGoal()} />}>
       {plan.goals.slice(0, compact ? 3 : undefined).map((g) => {
         const result = goalProgress(plan, g, rows, data)
+        const { snap, now: date } = result
+        const balances = date > today() ? outlookPlan(plan, data.outlook) : plan
+        const pot = plan.pots.find((p) => p.id === g.pot)
+        const asset = plan.assets.find((a) => a.id === g.account)
+        const key: BalanceKey =
+          g.type === 'Schuldenfrei'
+            ? 'debt'
+            : g.type === 'Nettovermögen'
+              ? 'net'
+              : g.type === 'Vorsorge'
+                ? 'pensionCapital'
+                : g.type === 'Notgroschen'
+                  ? 'emergency'
+                  : g.type === 'Verfügbares Guthaben'
+                    ? 'available'
+                    : 'savings'
+        const detail =
+          g.type === 'Studienende'
+            ? {
+                groups: [
+                  group(
+                    'Offene Verpflichtungen',
+                    result.studies.map((p) =>
+                      line(p.name, 1, {
+                        id: p.id,
+                        series: true,
+                        account: p.account,
+                        date: p.date,
+                        category: p.category,
+                        booked: false,
+                      }),
+                    ),
+                  ),
+                ],
+                unit: 'count' as const,
+              }
+            : pot
+              ? potDetail(snap, pot, date)
+              : asset
+                ? asset.type === 'Guthaben'
+                  ? accountDetail({ ...snap, date }, asset.id)
+                  : {
+                      groups: [
+                        group(asset.name, [
+                          line(asset.name, result.current, { id: asset.id, date, category: asset.type }),
+                        ]),
+                      ],
+                    }
+                : balanceDetail(balances, snap, date, key)
+        const action = { kind: 'goals' as const, item: g }
+
         return (
-          <button className="goal" key={g.id} onClick={() => edit({ kind: 'goals', item: g })}>
+          <MetricButton
+            className="goal"
+            key={g.id}
+            item={[
+              g.name,
+              result.current,
+              { ...detail, action, target: result.reverse ? undefined : g.target },
+            ]}
+          >
             <span className="grow">
               <b>{g.name}</b>
               <small>
@@ -57,7 +123,7 @@ export function Milestones({ compact = false }: { compact?: boolean }) {
                 {!g.deadline && 'für 12 Monate'}
               </small>
             )}
-          </button>
+          </MetricButton>
         )
       })}
       {!plan.goals.length && (
@@ -132,7 +198,15 @@ function PurchaseDetails({ item: p }: { item: Purchase }) {
             'Änderung zum Basisplan',
             after.net - base.net,
             {
-              groups: [group('Nettovermögen', [line('Nach Kauf', after.net), line('Basisplan', -base.net)])],
+              ...differenceDetail(
+                {
+                  ...balanceDetail(outlookPlan(scenario, data.outlook), after, after.date, 'net'),
+                  readOnly: true,
+                },
+                balanceDetail(outlookPlan(data.plan, data.outlook), base, base.date, 'net'),
+                'Nach Kauf',
+                'Basisplan',
+              ),
               action: { kind: 'purchases', item: p },
             },
           ],
@@ -146,11 +220,14 @@ function PurchaseDetails({ item: p }: { item: Purchase }) {
       {data.plan.assets
         .filter((a) => a.type === 'Guthaben')
         .map((a) => (
-          <Row
+          <MetricButton
             key={a.id}
-            title={a.name}
-            detail={'Nach Kauf · ' + (a.bank || a.accountType)}
-            amount={after.balances.get(a.id) ?? 0}
+            className="row"
+            item={[
+              a.name + ' · Nach Kauf',
+              after.balances.get(a.id) ?? 0,
+              { ...accountDetail(after, a.id), readOnly: true },
+            ]}
           />
         ))}
       {goalImpact.map(({ g, before, after }) => (

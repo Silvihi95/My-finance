@@ -12,7 +12,9 @@ export type Line = {
   note?: string
   loan?: boolean
   series?: boolean
-  detail?: Detail
+  status?: string
+  asOf?: string
+  detail?: Detail | { build: () => Detail }
   gross?: number
 }
 export type Group = { title: string; lines: Line[] }
@@ -20,6 +22,7 @@ export type Detail = {
   action?: import('./ui.tsx').Editor
   addLoan?: string
   allocations?: Line[]
+  history?: Line[]
   budget?: {
     limit: number
     actual: number
@@ -34,6 +37,9 @@ export type Detail = {
   note?: string
   scenario?: string
   add?: Partial<Payment>
+  periods?: string[]
+  target?: number
+  unit?: 'count'
   readOnly?: boolean
   editAccount?: string
   unconfigured?: boolean

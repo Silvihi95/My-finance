@@ -1,5 +1,12 @@
-import { budgetDetail, balanceDetail, accountDetail, type Month, type BudgetKey } from './details.ts'
-import { group, line } from './metric.ts'
+import {
+  budgetDetail,
+  balanceDetail,
+  accountDetail,
+  differenceDetail,
+  type Month,
+  type BudgetKey,
+} from './details.ts'
+import { group } from './metric.ts'
 import { Metrics, MetricButton, MetricCell, type MetricItem } from './metricDialog.tsx'
 import { planningDay } from './model.ts'
 import { useState } from 'react'
@@ -76,21 +83,33 @@ export function Year() {
     ['Sparrate', (r) => r.saving, budget('saving')],
     ['Zusätzliches Sparpotenzial', (r) => r.potential, budget('potential')],
     ['Frei verfügbar', (r) => r.free, budget('free')],
-    ['Ersparnisse', (r) => r.savings, (r) => balanceDetail(plan, r, r.date, 'savings')],
+    ['Ersparnisse', (r) => r.savings, (r) => balanceDetail(projectedPlan, r, r.date, 'savings')],
     [
       'Guthaben',
       (r) => (selectedAccount ? (r.balances.get(selectedAccount) ?? 0) : r.cash),
-      (r) => (selectedAccount ? accountDetail(r, selectedAccount) : balanceDetail(plan, r, r.date, 'cash')),
+      (r) =>
+        selectedAccount ? accountDetail(r, selectedAccount) : balanceDetail(projectedPlan, r, r.date, 'cash'),
     ],
     ...accountList
       .filter((a) => !selectedAccount || a.id === selectedAccount)
       .map((a): Column => [a.name, (r) => r.balances.get(a.id) ?? 0, (r) => accountDetail(r, a.id)]),
-    ['Nettovermögen', (r) => r.net, (r) => balanceDetail(plan, r, r.date, 'net')],
+    ['Nettovermögen', (r) => r.net, (r) => balanceDetail(projectedPlan, r, r.date, 'net')],
   ]
   if (rows.some((r) => r.wealthPurchases))
     columns.splice(6, 0, [wealthTitle, (r) => r.wealthPurchases, budget('wealth', -1)])
   if (rows.some((r) => r.financed))
     columns.splice(6, 0, ['Kreditfinanzierung', (r) => r.financed, budget('financed')])
+  const yearDetail = (rs: Month[], i: number) => {
+    if (i === 5)
+      return differenceDetail(
+        balanceDetail(projectedPlan, rs.at(-1)!, rs.at(-1)!.date, 'net'),
+        balanceDetail(projectedPlan, rs[0], rs[0].date, 'net'),
+        'Jahresende',
+        'Erster Monatsendstand',
+      )
+    const key = (['income', 'expenses', 'saving', 'paidSaving', 'average'] as const)[i]
+    return budgetDetail(rs, key, i === 1 || i === 4 ? -1 : 1)
+  }
   const firstBalance = columns.findIndex(([label]) => label === 'Ersparnisse')
   return (
     <>
@@ -128,20 +147,7 @@ export function Year() {
           ['Tatsächlich gespart', values[3], budgetDetail(rows, 'paidSaving')],
           ['Ø Ausgaben pro Monat', values[4], budgetDetail(rows, 'average', -1)],
           ...(rows[0].known && rows.at(-1)!.known
-            ? [
-                [
-                  'Vermögensänderung',
-                  values[5],
-                  {
-                    groups: [
-                      group('Nettovermögen', [
-                        line('Jahresende', rows.at(-1)!.net),
-                        line('Erster Monatsendstand', -rows[0].net),
-                      ]),
-                    ],
-                  },
-                ] as MetricItem,
-              ]
+            ? [['Vermögensänderung', values[5], yearDetail(rows, 5)] as MetricItem]
             : []),
           ...(rows.at(-1)!.known
             ? ([
@@ -153,7 +159,7 @@ export function Year() {
                 [
                   'Nettovermögen im Dezember',
                   rows.at(-1)!.net,
-                  balanceDetail(plan, rows.at(-1)!, rows.at(-1)!.date, 'net'),
+                  balanceDetail(projectedPlan, rows.at(-1)!, rows.at(-1)!.date, 'net'),
                 ],
               ] as MetricItem[])
             : []),
@@ -275,9 +281,49 @@ export function Year() {
                   return (
                     <tr key={label}>
                       <th>{label}</th>
-                      <td>{a ? <Money value={values[i]} /> : '–'}</td>
-                      <td>{b ? <Money value={prior[i]} /> : '–'}</td>
-                      <td>{a && b ? <Money value={values[i] - prior[i]} /> : '–'}</td>
+                      <td>
+                        {a ? (
+                          <MetricCell
+                            item={[label + ' · ' + year, values[i], { build: () => yearDetail(rows, i) }]}
+                          />
+                        ) : (
+                          '–'
+                        )}
+                      </td>
+                      <td>
+                        {b ? (
+                          <MetricCell
+                            item={[
+                              label + ' · ' + reference,
+                              prior[i],
+                              { build: () => yearDetail(previous, i) },
+                            ]}
+                          />
+                        ) : (
+                          '–'
+                        )}
+                      </td>
+                      <td>
+                        {a && b ? (
+                          <MetricCell
+                            item={[
+                              label + ' · Differenz',
+                              values[i] - prior[i],
+                              {
+                                build: () =>
+                                  differenceDetail(
+                                    yearDetail(rows, i),
+                                    yearDetail(previous, i),
+                                    year,
+                                    reference,
+                                  ),
+                              },
+                            ]}
+                          />
+                        ) : (
+                          '–'
+                        )}
+                      </td>
                     </tr>
                   )
                 })}

@@ -21,6 +21,10 @@ import {
   forecastDetail,
   accountDetail,
   consumptionDetail,
+  reviewDetails,
+  potDetail,
+  savingsForecast,
+  differenceDetail,
 } from '../src/details.ts'
 import { total } from '../src/metric.ts'
 
@@ -271,4 +275,66 @@ test('Gebuchtes Einkommen mit zwei Sparzielen erscheint genau einmal je Anteil',
   assert.equal(total(budgetDetail([r], 'paidFree')), r.paid.free)
   const cash = balanceDetail(data.plan, r, r.date, 'cash')
   for (const entry of cash.groups[0].lines) assert.equal(total(entry.detail), entry.amount)
+})
+
+test('Soll, Ist und Differenz stimmen mit dem Haushaltsbuch für jeden Monat überein', () => {
+  const { plan } = fixture()
+  const rows = monthRows(plan, [period(-1), period(0), period(1), period(2)])
+  for (const r of rows) {
+    const values = {
+      income: [r.income, r.paid.income],
+      fixed: [r.fixed - r.credit, r.paid.fixed - r.paid.credit],
+      credit: [r.credit, r.paid.credit],
+      otherVariable: [r.variable - r.leisure, r.paid.variable - r.paid.consumption.actual],
+      leisure: [r.leisure, r.paid.consumption.actual],
+      funded: [r.funded, r.paidFunded],
+      wealth: [r.wealthPurchases, r.paid.wealthPurchases],
+      financed: [r.financed, r.paid.financed],
+      saving: [r.saving, r.paid.saving],
+      free: [r.free, r.paid.free],
+    }
+    for (const [k, [planned, paid]] of Object.entries(values)) {
+      assert.deepEqual(
+        reviewDetails(r, k).map(total),
+        [round(planned), round(paid), round(paid - planned)],
+        k + ' ' + r.date,
+      )
+    }
+    for (const [category, amount] of r.categories) {
+      assert.equal(
+        sum(
+          r.lines.categories.filter((e) => e.category === category),
+          (e) => e.amount,
+        ),
+        amount,
+        category,
+      )
+    }
+  }
+  const first = budgetDetail([rows[1]], 'income')
+  const second = budgetDetail([rows[2]], 'income')
+  assert.equal(total(differenceDetail(first, second, 'A', 'B')), round(rows[1].income - rows[2].income))
+})
+
+test('Spartöpfe und Konten bleiben bis zum einzelnen Zu- und Abgang nachvollziehbar', () => {
+  const data = fixture()
+  const { plan } = data
+  const rows = planForecast(data, 12)
+  const view = savingsForecast(plan, rows)
+  assert.equal(total(view), rows.at(-1).savings)
+  assert.equal(view.history.length, 12)
+  for (const [i, r] of rows.entries()) {
+    const detail = view.history[i].detail.build()
+    assert.equal(total(detail), r.savings)
+    for (const p of plan.pots) assert.equal(total(potDetail(r, p, r.date)), r.pots.get(p.id))
+    for (const group of detail.groups)
+      for (const entry of group.lines) assert.equal(total(entry.detail), entry.amount)
+  }
+  const trip = potDetail(rows[0], plan.pots[0], rows[0].date)
+  assert.equal(trip.groups[0].lines[0].amount, 900)
+  assert.equal(trip.groups[1].lines[0].amount, -500)
+  assert.equal(total(trip), 400)
+  assert.equal(trip.groups[1].lines[0].id, plan.payments.find((p) => p.name === 'Reise').id)
+  assert.equal(rows[1].lines.fixed.find((e) => e.name === 'Haftpflicht').gross, 120)
+  assert.equal(rows[1].lines.fixed.find((e) => e.name === 'Haftpflicht').series, true)
 })

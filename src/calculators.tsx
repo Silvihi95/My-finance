@@ -1,12 +1,12 @@
 import { group, line, signed, type Line } from './metric.ts'
-import { Metrics, LoanTable } from './metricDialog.tsx'
+import { Metrics, LoanTable, MetricCell } from './metricDialog.tsx'
 import { planningDay } from './model.ts'
 import { useState } from 'react'
 import { Copy, GitCompareArrows } from 'lucide-react'
-import { type Car, id, newCar, newLoan, today } from './model.ts'
+import { type Car, shift, id, newCar, newLoan, today } from './model.ts'
 import { schedule, carLoan, carCosts } from './loans.ts'
 import { vehicleScenario, ledger } from './finance.ts'
-import { Add, Section, Select, Money, Empty, dateLabel, Modal, useApp } from './ui.tsx'
+import { Add, Section, Select, Empty, dateLabel, Modal, useApp } from './ui.tsx'
 
 export function Loans() {
   const { data, edit } = useApp()
@@ -151,6 +151,65 @@ export function Cars() {
   const [date, setDate] = useState(planningDay(data))
   const cars = data.cars
   const cost = cars.map((c) => carCosts(c, +years, planningDay(data)))
+  function carDetail(c: Car, years: number, key: keyof ReturnType<typeof carCosts>) {
+    const costs = carCosts(c, years, planningDay(data))
+    const loan = carLoan(c, planningDay(data))
+    const rows = loan ? schedule(loan).rows.slice(0, years * 12) : []
+    const finance = rows.map((r) => line('Zinsen und Gebühren', r.interest + r.fee, { date: r.date }))
+    const annual = [
+      line('Versicherung', c.insurance),
+      line('Kraftstoff', c.fuel * 12),
+      line('Service', c.service),
+      line('TÜV', c.tuv),
+      line('Garantie', c.warranty),
+      line('Reifen', c.tires),
+      line('Verschleiß', c.wear),
+    ]
+    const once = (c.costs ?? [])
+      .filter((x) => x.date >= planningDay(data) && x.date < shift(planningDay(data), years * 12))
+      .map((x) => line(x.name, x.amount, { date: x.date }))
+    const expenses = [
+      group('Unterhalt über ' + years + ' Jahre', [
+        line('Unterhalt pro Jahr × ' + years, costs.annual * years),
+      ]),
+      group('Einmalige Kosten', once),
+    ]
+    const loss = group('Wertverlust', [line('Kaufpreis', c.price), line('Restwert', -costs.residual)])
+    const total = [loss, group('Finanzierung', finance), ...expenses]
+    const byKey = {
+      residual: [group('Restwert', [line('Kaufpreis', c.price), line('Wertverlust', -costs.loss)])],
+      loss: [loss],
+      finance: [group('Finanzierung', finance)],
+      annual: [group('Laufende Kosten', annual)],
+      once: [group('Einmalige Kosten', once)],
+      cash: [
+        group('Zahlungen', [
+          line('Eigenkapital', c.keep ? 0 : c.capital),
+          ...rows.map((r) => line('Rate', r.total, { date: r.date })),
+        ]),
+        ...expenses,
+      ],
+      debt: [
+        group(
+          'Restschuld',
+          loan
+            ? [
+                line('Kreditbetrag', loan.amount - loan.down),
+                ...rows.map((r) => line('Tilgung', -r.principal, { date: r.date })),
+              ]
+            : [],
+        ),
+      ],
+      total,
+      monthly: total,
+    }
+    return {
+      subtitle: c.name + ' · ' + years + ' Jahre',
+      groups: byKey[key],
+      divisor: key === 'monthly' ? years * 12 : undefined,
+      action: { kind: 'cars' as const, item: c },
+    }
+  }
   return (
     <>
       <div className="tools">
@@ -211,7 +270,9 @@ export function Cars() {
                     </th>
                     {cost.map((c, index) => (
                       <td key={index}>
-                        <Money value={c[k]} />
+                        <MetricCell
+                          item={[cars[index].name, c[k], { build: () => carDetail(cars[index], +years, k) }]}
+                        />
                       </td>
                     ))}
                   </tr>
@@ -221,7 +282,13 @@ export function Cars() {
                     <th>Gesamtkosten · {y} J.</th>
                     {cars.map((car) => (
                       <td key={car.id}>
-                        <Money value={carCosts(car, y, planningDay(data)).total} />
+                        <MetricCell
+                          item={[
+                            car.name,
+                            carCosts(car, y, planningDay(data)).total,
+                            { build: () => carDetail(car, y, 'total') },
+                          ]}
+                        />
                       </td>
                     ))}
                   </tr>

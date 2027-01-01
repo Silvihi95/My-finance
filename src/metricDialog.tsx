@@ -1,8 +1,8 @@
 import { useState, type ReactNode } from 'react'
 import { ChevronRight, Plus } from 'lucide-react'
-import { ledger, outlookPlan } from './finance.ts'
+import { ledger, outlookPlan, bookInstallments, isBooked } from './finance.ts'
 import { month, newPayment, newLoan, today, type Plan } from './model.ts'
-import { bookingEditor, dateLabel, Modal, Money, useApp } from './ui.tsx'
+import { bookingEditor, dateLabel, Modal, Money, periodLabel, useApp } from './ui.tsx'
 import { subtotal, total, type Detail, type Line } from './metric.ts'
 
 type LoanResult = ReturnType<typeof ledger>['loans'][number]
@@ -60,33 +60,52 @@ export function Financing({
   scenario,
   close,
   readOnly,
+  asOf,
 }: {
   id: string
+  asOf?: string
   date: string
   scenario?: string
   close: () => void
   readOnly?: boolean
 }) {
-  const { data, edit } = useApp()
+  const { data, edit, update } = useApp()
   const plan = data.scenarios.find((s) => s.id === scenario) ?? data.plan
-  const book = ledger(outlookPlan(plan, data.outlook))
+  const book = ledger((asOf ?? date) > today() ? outlookPlan(plan, data.outlook) : plan)
   const result = book.loans.find((l) => l.loan.id === id)
   const loan = result?.loan
   const payment = plan.payments.find((p) => p.id === id)
   const due = result?.rows.find((r) => month(r.date) === month(date))
+  const booked = due && loan && (due.date <= loan.bookedUntil || loan.paid.includes(due.date))
+  function pay(date: string) {
+    if (!confirm('Alle Kreditraten bis ' + dateLabel(date) + ' als erfolgt verbuchen?')) return
+    const next = bookInstallments(plan, book, id, date)
+    update(
+      scenario
+        ? { ...data, scenarios: data.scenarios.map((s) => (s.id === scenario ? { ...s, ...next } : s)) }
+        : { ...data, plan: next },
+    )
+  }
   return (
     <Modal title={'Finanzierung · ' + (loan?.name ?? 'Kredit')} close={close}>
       <div className="accountDetails metricDetails">
         {loan && result ? (
           <>
             <div className="balanceTotal">
-              Restschuld · {dateLabel(date)} <Money value={book.debt(date, date > today(), id)} />
+              Restschuld · {dateLabel(asOf ?? date)}{' '}
+              <Money value={book.debt(asOf ?? date, (asOf ?? date) > today(), id)} />
             </div>
             {due && (
               <section>
                 <h3>
                   Rate am {dateLabel(due.date)} <Money value={due.total} />
                 </h3>
+                <small>
+                  {[
+                    plan.assets.find((a) => a.id === loan.account)?.name || 'Ohne Konto',
+                    booked ? 'Gebucht' : 'Geplant',
+                  ].join(' · ')}
+                </small>
                 <div className="metricPair">
                   Restschuld nach Rate <Money value={due.balance} />
                 </div>
@@ -104,6 +123,12 @@ export function Financing({
                   Sondertilgung <Money value={due.special} /> · Schlussrate <Money value={due.final} /> · in
                   der Tilgung enthalten
                 </small>
+                {!readOnly &&
+                  !booked &&
+                  due.date <= today() &&
+                  (!payment || isBooked(payment, payment.date)) && (
+                    <button onClick={() => pay(due.date)}>Bis hier verbuchen</button>
+                  )}
               </section>
             )}
             <h3>Tilgungsplan · {result.rows.length} Monate</h3>
@@ -135,16 +160,19 @@ function DetailLine({
   plan,
   scenario,
   openLoan,
+  unit,
   readOnly,
 }: {
   entry: Line
   plan: Plan
   scenario?: string
   openLoan: (e: Line) => void
+  unit?: Detail['unit']
   readOnly?: boolean
 }) {
   const { edit } = useApp()
   const [expanded, show] = useState(false)
+  const nested = expanded && entry.detail && ('build' in entry.detail ? entry.detail.build() : entry.detail)
   const { id, date, account, category, booked, note } = entry
   const accountName = plan.assets.find((a) => a.id === account)?.name
   const editor = id && !readOnly ? bookingEditor(plan, id, date || today()) : undefined
@@ -165,6 +193,7 @@ function DetailLine({
             date && dateLabel(date),
             accountName || (account === '' ? 'Ohne Konto' : ''),
             booked === undefined ? 'Prognose' : booked ? 'Gebucht' : 'Geplant',
+            !booked && entry.status !== 'Bestätigt' && entry.status,
             note,
           ]
             .filter(Boolean)
@@ -177,9 +206,7 @@ function DetailLine({
           )}
         </small>
       </span>
-      <b>
-        <Money value={entry.amount} />
-      </b>
+      <b>{unit === 'count' ? entry.amount : <Money value={entry.amount} />}</b>
       {action && <ChevronRight />}
     </>
   )
@@ -188,10 +215,10 @@ function DetailLine({
       <button className="row metricLine" onClick={action}>
         {content}
       </button>
-      {expanded && entry.detail && (
+      {nested && (
         <MetricDialog
           title={entry.name}
-          detail={{ ...entry.detail, scenario, readOnly }}
+          detail={{ ...nested, scenario, readOnly: readOnly || nested.readOnly }}
           close={() => show(false)}
         />
       )}
@@ -207,14 +234,29 @@ function MetricDialog({ title, detail, close }: { title: string; detail: Detail;
   const active = data.scenarios.find((s) => s.id === scenario)
   const plan = active ?? data.plan
   const [loan, open] = useState<Line>()
+  const [selectedMonth, selectMonth] = useState('')
   const entries = (lines: Line[]) =>
     lines.map((e, i) => (
-      <DetailLine key={i} entry={e} plan={plan} scenario={scenario} readOnly={readOnly} openLoan={open} />
+      <DetailLine
+        key={i}
+        entry={e}
+        plan={plan}
+        scenario={scenario}
+        readOnly={readOnly}
+        unit={detail.unit}
+        openLoan={open}
+      />
     ))
   const visible = groups.filter((g) => g.lines.length)
   const base = subtotal(groups.flatMap((g) => g.lines))
   const value = total(detail)
+  const display = (n: number) => (detail.unit === 'count' ? n : <Money value={n} />)
   const add = detail.add
+  const period = detail.periods?.includes(selectedMonth) ? selectedMonth : detail.periods?.at(-1)
+  const newDate = (date: string) => {
+    const m = period || month(date)
+    return [m === month(today()) ? today() : period ? m + '-01' : date, data.startDate].sort()[1]
+  }
   const account = plan.assets.find((a) => a.id === detail.editAccount)
   return (
     <Modal title={title} close={close}>
@@ -224,9 +266,14 @@ function MetricDialog({ title, detail, close }: { title: string; detail: Detail;
             {active && !detail.subtitle?.startsWith(active.name) && active.name + ' · '}
             {detail.subtitle || title}
           </span>
-          {detail.unconfigured ? 'Offen' : <Money value={value} />}
+          {detail.unconfigured ? 'Offen' : display(value)}
         </div>
         {detail.note && <p>{detail.note}</p>}
+        {detail.target !== undefined && (
+          <div className="metricPair">
+            Sparziel <Money value={detail.target} />
+          </div>
+        )}
         {budget?.rule && (
           <div className="metricSummary">
             <div className="metricPair">
@@ -258,7 +305,7 @@ function MetricDialog({ title, detail, close }: { title: string; detail: Detail;
           <section key={i} aria-label={g.title}>
             <h3>
               {g.title}
-              <Money value={subtotal(g.lines)} />
+              {display(subtotal(g.lines))}
             </h3>
             {entries(g.lines)}
           </section>
@@ -281,27 +328,57 @@ function MetricDialog({ title, detail, close }: { title: string; detail: Detail;
             Ergebnis <Money value={value} />
           </div>
         )}
+        {detail.history && (
+          <details>
+            <summary>Monatsendstände</summary>
+            {entries(detail.history)}
+          </details>
+        )}
         {allocations?.length ? (
           <details>
             <summary>Zuordnung zu Spartöpfen</summary>
             {entries(allocations)}
           </details>
         ) : null}
+        {!readOnly && detail.periods && (add || detail.addLoan) && (
+          <label>
+            Monat für neue Buchung
+            <select value={period} onChange={(e) => selectMonth(e.target.value)}>
+              {detail.periods.map((m) => (
+                <option key={m} value={m}>
+                  {periodLabel(m)}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
         {!readOnly && add && (
           <button
             className="primary"
-            onClick={() => edit({ kind: 'payments', item: { ...newPayment(), ...add }, scenario })}
+            onClick={() =>
+              edit({
+                kind: 'payments',
+                item: { ...newPayment(), ...add, date: newDate(add.date ?? today()) },
+                scenario,
+              })
+            }
           >
             <Plus /> Buchung hinzufügen
           </button>
         )}
-        {!readOnly && detail.action && <button onClick={() => edit(detail.action)}>Bearbeiten</button>}
+        {!readOnly && detail.action && (
+          <button onClick={() => edit({ ...detail.action!, scenario })}>
+            {detail.action.kind === 'jobs' ? 'Auftrag hinzufügen' : 'Bearbeiten'}
+          </button>
+        )}
         {!readOnly && account && (
           <button onClick={() => edit({ kind: 'assets', item: account, scenario })}>Konto bearbeiten</button>
         )}
         {!readOnly && detail.addLoan && (
           <button
-            onClick={() => edit({ kind: 'loans', item: { ...newLoan(), date: detail.addLoan! }, scenario })}
+            onClick={() =>
+              edit({ kind: 'loans', item: { ...newLoan(), date: newDate(detail.addLoan!) }, scenario })
+            }
           >
             <Plus /> Kredit hinzufügen
           </button>
@@ -310,6 +387,7 @@ function MetricDialog({ title, detail, close }: { title: string; detail: Detail;
           <Financing
             id={loan.id}
             date={loan.date ?? today()}
+            asOf={loan.asOf}
             scenario={scenario}
             close={() => open(undefined)}
             readOnly={readOnly}
@@ -325,10 +403,12 @@ export function MetricButton({
   item,
   children,
   className = 'card',
+  onHover,
 }: {
   item: MetricItem
   children?: ReactNode
   className?: string
+  onHover?: () => void
 }) {
   const [visible, show] = useState(false)
   const [title, value, detail] = item
@@ -336,6 +416,7 @@ export function MetricButton({
     <>
       <button
         className={className + ' metricButton'}
+        onPointerEnter={onHover}
         onClick={typeof detail === 'function' ? detail : () => show(true)}
       >
         {children ?? (

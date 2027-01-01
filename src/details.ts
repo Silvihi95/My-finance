@@ -1,6 +1,6 @@
 import { ledger, type monthRows } from './finance.ts'
-import { month, today, type Plan, type Payment } from './model.ts'
-import { group, line, signed, type Detail, type Group } from './metric.ts'
+import { month, today, round, type Plan, type Payment, type Pot } from './model.ts'
+import { group, line, signed, total, type Detail, type Group } from './metric.ts'
 
 export type Month = ReturnType<typeof monthRows>[number]
 export type Snapshot = ReturnType<ReturnType<typeof ledger>['snapshot']>
@@ -13,6 +13,8 @@ export type BudgetKey =
   | 'fixed'
   | 'credit'
   | 'variable'
+  | 'otherVariable'
+  | 'funded'
   | 'leisure'
   | 'saving'
   | 'free'
@@ -65,6 +67,8 @@ function budgetGroups(row: Pick<Month, 'lines'>, key: BudgetKey, sign: number): 
     fixed: [fixed],
     credit: [credit],
     variable: [other, leisure],
+    otherVariable: [other],
+    funded: [group('Aus Rücklagen gedeckt', l.funded)],
     leisure: [leisure],
     saving: [group('Sparraten', l.saving)],
     free: [
@@ -81,7 +85,7 @@ function budgetGroups(row: Pick<Month, 'lines'>, key: BudgetKey, sign: number): 
     paidFree: [
       group('Gebuchte Einnahmen', l.paidIncome),
       group('Gebuchte Fixkosten und Raten', signed(l.paidFixed, -1)),
-      group('Gebuchte variable Ausgaben', signed(l.paidVariable, -1)),
+      group('Gebuchte variable Ausgaben', signed([...l.paidOther, ...l.paidLeisure], -1)),
       group('Aus Rücklagen gedeckt', l.paidFunded),
       group('Gebuchte Sparraten', signed(l.paidSaving, -1)),
     ],
@@ -123,6 +127,7 @@ export function budgetDetail(
   return {
     groups,
     scenario,
+    periods: monthly ? undefined : rows.map((r) => month(r.date)),
     addLoan: key === 'credit' ? last.date : undefined,
     subtitle: monthly ? month(last.date) : month(first.date) + ' – ' + month(last.date),
     divisor: key === 'average' ? rows.length : undefined,
@@ -159,7 +164,27 @@ export function balanceDetail(
       .map((a) => line(a.name, get(a.id), { id: a.id, date, account: a.id, category: category ?? a.purpose }))
       .filter((e) => e.amount)
   const part = (k: 'bound' | 'free' | 'emergency' | 'locked' | 'reserve') =>
-    accountLines((id) => snap.portions.get(id)?.[k] ?? 0)
+    accountLines((id) => snap.portions.get(id)?.[k] ?? 0).map((e) => {
+      const id = e.id!
+      const entries = plan.pots.filter(
+        (p) =>
+          p.account === id &&
+          (k === 'reserve' || (p.emergency ? k === 'free' || k === 'emergency' : k === 'bound')),
+      )
+      const allocations = entries.map((p) =>
+        line(p.name, snap.pots.get(p.id) ?? 0, { account: id, detail: potDetail(snap, p, date), date }),
+      )
+      const base = accountDetail({ ...snap, date }, id)
+      const groups = [...base.groups]
+      const balance = snap.balances.get(id) ?? 0
+      if (balance !== e.amount)
+        groups.push(
+          group('Übriges Kontoguthaben', [
+            line('Andere Anteile', round(e.amount - balance), { date, account: id }),
+          ]),
+        )
+      return { ...e, detail: { ...base, groups, allocations } }
+    })
   const free = group('Freie Rücklagen', part('free'))
   const bound = group('Zweckgebunden', part('bound'))
   const cash = group(
@@ -247,6 +272,7 @@ export function balanceDetail(
               category: p.emergency ? 'Notgroschen' : 'Zweckgebunden',
               account: p.account,
               date,
+              detail: potDetail(snap, p, date),
             }),
           )
       : undefined,
@@ -257,10 +283,43 @@ export function balanceDetail(
   }
 }
 
+export function potDetail(snap: Balance, p: Pot, date: string): Detail {
+  const entries = snap.potMovements.filter((e) => e.pot === p.id)
+  return {
+    subtitle: date + ' · ' + (p.emergency ? 'Notgroschen' : 'Zweckgebunden'),
+    target: p.target,
+    groups: [
+      group('Anfangsbestand', [
+        line(p.name, snap.openingPots.get(p.id) ?? 0, { account: p.account, date: month(date) + '-01' }),
+      ]),
+      group('Einzahlungen und Entnahmen', entries),
+    ],
+    action: { kind: 'pots', item: p },
+    add: {
+      type: 'Rücklage',
+      category: 'Sparrate',
+      pot: p.id,
+      account: p.sourceAccount,
+      destination: p.account,
+      interval: 'Einmalig',
+      date,
+      fixed: false,
+    },
+  }
+}
+
+export function differenceDetail(a: Detail, b: Detail, first: string, second: string): Detail {
+  return {
+    groups: [
+      group('Abweichung', [line(first, total(a), { detail: a }), line(second, -total(b), { detail: b })]),
+    ],
+  }
+}
+
 export function accountDetail(row: Balance & { date: string }, account: string): Detail {
   const opening = row.openingBalances.get(account) ?? 0
   return {
-    subtitle: row.date,
+    subtitle: row.date + ' · ' + ((row.estimated ?? row.date > today()) ? 'Prognose' : 'Bestand'),
     editAccount: account,
     groups: [
       group('Anfangsbestand', [line('Anfangsbestand', opening, { account, date: month(row.date) + '-01' })]),
@@ -268,7 +327,12 @@ export function accountDetail(row: Balance & { date: string }, account: string):
         'Kontobewegungen',
         row.movements
           .filter((e) => e.account === account)
-          .map((e) => ({ ...e, id: e.assumption ? undefined : e.id })),
+          .map((e) => ({
+            ...e,
+            id: e.assumption ? undefined : e.id,
+            booked: e.assumption ? undefined : e.booked,
+            note: e.assumption ? 'Planwert' : undefined,
+          })),
       ),
     ],
     add: { date: row.date, account, interval: 'Einmalig' },
@@ -300,6 +364,7 @@ export function consumptionDetail(
   return {
     groups,
     subtitle: rows.length === 1 ? month(rows[0].date) : rows[0].date.slice(0, 4),
+    periods: rows.length > 1 ? rows.map((r) => month(r.date)) : undefined,
     add:
       key === 'actual' || key === 'planned'
         ? {
@@ -345,4 +410,52 @@ export function forecastDetail(
   if (key === 'saving' || key === 'free' || key === 'burden' || key === 'leisure')
     return budgetDetail([row], key, key === 'burden' || key === 'leisure' ? -1 : 1, scenario)
   return balanceDetail(plan, row, row.date, key, 1, scenario)
+}
+
+export type ReviewKey =
+  | 'income'
+  | 'fixed'
+  | 'credit'
+  | 'otherVariable'
+  | 'leisure'
+  | 'funded'
+  | 'wealth'
+  | 'financed'
+  | 'saving'
+  | 'free'
+export function reviewDetails(row: Month, key: ReviewKey) {
+  const sign = ['fixed', 'credit', 'otherVariable', 'leisure', 'wealth'].includes(key) ? -1 : 1
+  const planned = budgetDetail([row], key, sign)
+  const l = row.lines
+  const lines: Record<ReviewKey, import('./metric.ts').Line[]> = {
+    income: l.paidIncome,
+    credit: l.paidFixed.filter((e) => e.loan),
+    fixed: l.paidFixed.filter((e) => !e.loan),
+    otherVariable: l.paidOther,
+    leisure: l.paidLeisure,
+    funded: l.paidFunded,
+    wealth: l.paidWealth,
+    financed: l.paidFinanced,
+    saving: l.paidSaving,
+    free: [],
+  }
+  const paid =
+    key === 'free'
+      ? budgetDetail([row], 'paidFree')
+      : { ...planned, budget: undefined, groups: [group('Gebucht', lines[key])] }
+  return [planned, paid, differenceDetail(paid, planned, 'Ist', 'Soll')] as const
+}
+
+export function savingsForecast(plan: Plan, rows: Month[]): Detail {
+  const last = rows.at(-1)!
+  const detail = balanceDetail(plan, last, last.date, 'savings')
+  return {
+    ...detail,
+    history: rows.map((r) =>
+      line(month(r.date), r.savings, {
+        date: r.date,
+        detail: { build: () => balanceDetail(plan, r, r.date, 'savings') },
+      }),
+    ),
+  }
 }

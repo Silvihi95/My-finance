@@ -1,5 +1,5 @@
-import { budgetDetail, balanceDetail } from './details.ts'
-import { Metrics } from './metricDialog.tsx'
+import { budgetDetail, balanceDetail, reviewDetails, type ReviewKey } from './details.ts'
+import { Metrics, MetricCell } from './metricDialog.tsx'
 import { useState } from 'react'
 import { today, month, shift, round, categories, newPayment, type Plan, type Asset } from './model.ts'
 import { ledger } from './finance.ts'
@@ -102,23 +102,40 @@ export function MonthReview({
     .events(m, true)
     .filter((e) => !e.booked && e.source !== 'retirement' && e.date >= data.startDate)
   const budgets = plan.budgets.filter((x) => x.month === m)
-  const lines = [
-    ['Kreditraten', b.credit, b.paid.credit],
-    ['Aus Rücklagen gedeckt', b.funded, b.paidFunded],
-    ['Einnahmen', b.income, b.paid.income],
-    ['Fixkosten', b.fixed - b.credit, b.paid.fixed - b.paid.credit],
+  const lines: [string, number, number, ReviewKey][] = [
+    ['Kreditraten', b.credit, b.paid.credit, 'credit'],
+    ['Aus Rücklagen gedeckt', b.funded, b.paidFunded, 'funded'],
+    ['Einnahmen', b.income, b.paid.income, 'income'],
+    ['Fixkosten', b.fixed - b.credit, b.paid.fixed - b.paid.credit, 'fixed'],
     [
       'Sonstige variable Kosten',
       round(b.variable - b.leisure),
       round(b.paid.variable - b.paid.consumption.actual),
+      'otherVariable',
     ],
-    ['Freizeit & Konsum', b.leisure, b.paid.consumption.actual],
+    ['Freizeit & Konsum', b.leisure, b.paid.consumption.actual, 'leisure'],
     ...(b.wealthPurchases || b.paid.wealthPurchases
-      ? [[wealthTitle, b.wealthPurchases, b.paid.wealthPurchases] as const]
+      ? [
+          [wealthTitle, b.wealthPurchases, b.paid.wealthPurchases, 'wealth'] as [
+            string,
+            number,
+            number,
+            ReviewKey,
+          ],
+        ]
       : []),
-    ...(b.financed || b.paid.financed ? [['Kreditfinanzierung', b.financed, b.paid.financed] as const] : []),
-    ['Sparrate', b.saving, b.paid.saving],
-    ['Frei verfügbar', b.free, b.paid.free],
+    ...(b.financed || b.paid.financed
+      ? [
+          ['Kreditfinanzierung', b.financed, b.paid.financed, 'financed'] as [
+            string,
+            number,
+            number,
+            ReviewKey,
+          ],
+        ]
+      : []),
+    ['Sparrate', b.saving, b.paid.saving, 'saving'],
+    ['Frei verfügbar', b.free, b.paid.free, 'free'],
   ] as const
   const actual = book
     .events(m)
@@ -145,18 +162,20 @@ export function MonthReview({
             </tr>
           </thead>
           <tbody>
-            {lines.map(([label, planned, paid]) => (
+            {lines.map(([label, planned, paid, key]) => (
               <tr key={label}>
                 <th>{label}</th>
-                <td>
-                  <Money value={planned} />
-                </td>
-                <td>
-                  <Money value={paid} />
-                </td>
-                <td>
-                  <Money value={paid - planned} />
-                </td>
+                {[planned, paid, round(paid - planned)].map((value, i) => (
+                  <td key={i}>
+                    <MetricCell
+                      item={[
+                        label + ' · ' + ['Soll', 'Ist', 'Abweichung'][i],
+                        value,
+                        { build: () => reviewDetails(b, key)[i] },
+                      ]}
+                    />
+                  </td>
+                ))}
               </tr>
             ))}
           </tbody>

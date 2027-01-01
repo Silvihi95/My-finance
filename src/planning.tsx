@@ -1,5 +1,5 @@
 import { group, line, type Detail } from './metric.ts'
-import { balanceDetail, forecastDetail, accountDetail } from './details.ts'
+import { balanceDetail, forecastDetail, accountDetail, potDetail, savingsForecast } from './details.ts'
 import { Metrics, MetricCell } from './metricDialog.tsx'
 import { planningDay, index } from './model.ts'
 import { useState } from 'react'
@@ -19,7 +19,7 @@ import {
 } from './model.ts'
 import { monthsToAge } from './retirement.ts'
 import { Profile } from './pension.tsx'
-import { planForecast, contribution } from './finance.ts'
+import { planForecast, contribution, outlookPlan } from './finance.ts'
 import { useAccountDetails, ForecastWarnings } from './accounts.tsx'
 import { Add, Chart, Section, Row, Select, Empty, dateLabel, Modal, useApp, more, titles } from './ui.tsx'
 
@@ -80,6 +80,7 @@ export function Forecast() {
   const rows = planForecast({ ...data, asOf: '' }, n || 1)
   const last = rows.at(-1)!
   const details = useAccountDetails(month(last.date))
+  const projectedPlan = outlookPlan(data.plan, data.outlook)
   return (
     <>
       <div className="tools">
@@ -105,18 +106,18 @@ export function Forecast() {
       {details.dialog}
       <Metrics
         items={[
-          ['Gesamtvermögen', last.gross, balanceDetail(data.plan, last, last.date, 'gross')],
-          ['Nettovermögen', last.net, balanceDetail(data.plan, last, last.date, 'net')],
+          ['Gesamtvermögen', last.gross, balanceDetail(projectedPlan, last, last.date, 'gross')],
+          ['Nettovermögen', last.net, balanceDetail(projectedPlan, last, last.date, 'net')],
           ['Guthaben', last.cash, () => details.show(null)],
-          ['Verfügbar', last.available, balanceDetail(data.plan, last, last.date, 'available')],
+          ['Verfügbar', last.available, balanceDetail(projectedPlan, last, last.date, 'available')],
           [
             'Vorsorgevermögen',
             last.pensionCapital,
-            balanceDetail(data.plan, last, last.date, 'pensionCapital'),
+            balanceDetail(projectedPlan, last, last.date, 'pensionCapital'),
           ],
-          ['Schulden', -last.debt, balanceDetail(data.plan, last, last.date, 'debt', -1)],
-          ['Ersparnisse', last.savings, balanceDetail(data.plan, last, last.date, 'savings')],
-          ['Rücklagen', last.reserve, balanceDetail(data.plan, last, last.date, 'reserve')],
+          ['Schulden', -last.debt, balanceDetail(projectedPlan, last, last.date, 'debt', -1)],
+          ['Ersparnisse', last.savings, { build: () => savingsForecast(projectedPlan, rows) }],
+          ['Rücklagen', last.reserve, balanceDetail(projectedPlan, last, last.date, 'reserve')],
         ]}
       />
       <Section title="Kontostände" tools={<small>{dateLabel(last.date)}</small>}>
@@ -160,7 +161,7 @@ export function Forecast() {
                   {(Object.keys(fields) as Key[]).map((k) => (
                     <td key={k}>
                       <MetricCell
-                        item={[fields[k], r[k], { build: () => forecastDetail(data.plan, r, k) }]}
+                        item={[fields[k], r[k], { build: () => forecastDetail(projectedPlan, r, k) }]}
                       />
                     </td>
                   ))}
@@ -365,7 +366,11 @@ export function Scenarios() {
                           r[key] - delta(i, baseline[key]),
                           {
                             build: () =>
-                              comparison(i, baseline[key], forecastDetail(visible[i], r, key, visible[i].id)),
+                              comparison(
+                                i,
+                                baseline[key],
+                                forecastDetail(outlookPlan(visible[i], data.outlook), r, key, visible[i].id),
+                              ),
                           },
                         ]}
                       />
@@ -420,17 +425,17 @@ export function Scenarios() {
                           (r.pots.get(p.id) ?? 0) - delta(i, baseline.pots.get(p.id) ?? 0),
                           {
                             build: () =>
-                              comparison(i, baseline.pots.get(p.id) ?? 0, {
-                                groups: [
-                                  group('Spartopf', [
-                                    line(p.name, r.pots.get(p.id) ?? 0, {
-                                      id: p.id,
-                                      account: p.account,
-                                      date: r.date,
-                                    }),
-                                  ]),
-                                ],
-                              }),
+                              comparison(
+                                i,
+                                baseline.pots.get(p.id) ?? 0,
+                                visible[i].pots.some((x) => x.id === p.id)
+                                  ? potDetail(
+                                      r,
+                                      visible[i].pots.find((x) => x.id === p.id)!,
+                                      r.date,
+                                    )
+                                  : { groups: [] },
+                              ),
                           },
                         ]}
                       />

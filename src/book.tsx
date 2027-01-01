@@ -5,7 +5,16 @@ import { planMonth, planningDay } from './model.ts'
 import { useState } from 'react'
 import { Download, Search } from 'lucide-react'
 import { month, shift, today, newPayment, newJob } from './model.ts'
-import { business, ledger, outlookPlan, monthRows, occurrence, paymentAmount, isBooked } from './finance.ts'
+import {
+  bookInstallments,
+  business,
+  ledger,
+  outlookPlan,
+  monthRows,
+  occurrence,
+  paymentAmount,
+  isBooked,
+} from './finance.ts'
 import { MonthReview } from './monthly.tsx'
 import { converted, spendingName } from './spending.ts'
 import { useAccountDetails, ForecastWarnings } from './accounts.tsx'
@@ -89,15 +98,19 @@ export function Book() {
           ['Frei verfügbar', b.free, budgetDetail([b], 'free')],
           ['Zusätzliches Sparpotenzial', b.potential, budgetDetail([b], 'potential')],
           ['Aktuelle Ersparnisse', snap.savings, balanceDetail(data.plan, snap, today(), 'savings')],
-          ['Freie Rücklagen', b.freeSavings, balanceDetail(data.plan, b, b.date, 'freeSavings')],
-          ['Zweckgebunden', b.bound, balanceDetail(data.plan, b, b.date, 'bound')],
+          [
+            'Freie Rücklagen',
+            b.freeSavings,
+            balanceDetail(outlookPlan(data.plan, data.outlook), b, b.date, 'freeSavings'),
+          ],
+          ['Zweckgebunden', b.bound, balanceDetail(outlookPlan(data.plan, data.outlook), b, b.date, 'bound')],
           ['Kreditraten', b.credit, budgetDetail([b], 'credit', -1)],
           ...(b.known
             ? ([
                 [
                   b.estimated ? 'Ersparnisse · Prognose' : 'Ersparnisse · Monatsende',
                   b.savings,
-                  balanceDetail(data.plan, b, b.date, 'savings'),
+                  balanceDetail(outlookPlan(data.plan, data.outlook), b, b.date, 'savings'),
                 ],
                 [
                   b.estimated ? 'Kontostand · Prognose' : 'Kontostand · Monatsende',
@@ -308,20 +321,6 @@ export function MonthEvents({
   function change(e: (typeof list)[number]) {
     edit(bookingEditor(plan, e.id, e.date))
   }
-  function pay(id: string, date: string) {
-    const rows = book.loans.find((x) => x.loan.id === id)!.rows
-    const paid = rows.filter((r) => r.date <= date).map((r) => r.date)
-    const payments = plan.payments.map((p) =>
-      p.id !== id
-        ? p
-        : { ...p, funding: p.funding.map((part) => (part.type === 'Kredit' ? { ...part, paid } : part)) },
-    )
-    const loans = plan.loans.map((l) => {
-      if (l.id !== id) return l
-      return { ...l, paid, bookedUntil: '', booked: l.payout ? true : l.booked }
-    })
-    update({ ...data, plan: { ...plan, payments, loans } })
-  }
   return (
     <>
       {status === 'Alle' &&
@@ -368,7 +367,7 @@ export function MonthEvents({
               <button
                 onClick={() => {
                   if (confirm('Alle Kreditraten bis ' + dateLabel(e.date) + ' als erfolgt verbuchen?'))
-                    pay(e.id, e.date)
+                    update({ ...data, plan: bookInstallments(plan, book, e.id, e.date) })
                 }}
               >
                 Bis hier verbuchen

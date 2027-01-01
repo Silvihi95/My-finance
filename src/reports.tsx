@@ -1,12 +1,12 @@
-import { budgetDetail, balanceDetail } from './details.ts'
-import { Metrics, type MetricItem } from './metricDialog.tsx'
+import { budgetDetail, balanceDetail, potDetail } from './details.ts'
+import { Metrics, MetricButton, type MetricItem } from './metricDialog.tsx'
 import { planMonth } from './model.ts'
 import { useState } from 'react'
 import { month, shift, sum } from './model.ts'
 import { monthRows, planForecast, outlookPlan } from './finance.ts'
 import { wealthTitle } from './funding.ts'
 import { useAccountDetails, ForecastWarnings } from './accounts.tsx'
-import { Money, Section, Chart, PeriodSwitch, periodLabel, useApp, Row } from './ui.tsx'
+import { Section, Chart, PeriodSwitch, periodLabel, useApp, Row } from './ui.tsx'
 
 const fields = [
   'Einnahmen und Ausgaben',
@@ -30,7 +30,8 @@ export function Reports() {
           (m) => m >= month(data.startDate),
         )
       : [period]
-  const rows = monthRows(outlookPlan(data.plan, data.outlook), months)
+  const projectedPlan = outlookPlan(data.plan, data.outlook)
+  const rows = monthRows(projectedPlan, months)
   const last = rows.at(-1)!
   const details = useAccountDetails(month(last.date))
   const has = (field: string) => chosen.includes(field)
@@ -53,11 +54,11 @@ export function Reports() {
     )
   if (last.known) {
     if (has(fields[2]))
-      metrics.push(['Ersparnisse', last.savings, balanceDetail(data.plan, last, last.date, 'savings')])
+      metrics.push(['Ersparnisse', last.savings, balanceDetail(projectedPlan, last, last.date, 'savings')])
     if (has(fields[4]))
-      metrics.push(['Nettovermögen', last.net, balanceDetail(data.plan, last, last.date, 'net')])
+      metrics.push(['Nettovermögen', last.net, balanceDetail(projectedPlan, last, last.date, 'net')])
     if (has(fields[5]))
-      metrics.push(['Restschulden', last.debt, balanceDetail(data.plan, last, last.date, 'debt')])
+      metrics.push(['Restschulden', last.debt, balanceDetail(projectedPlan, last, last.date, 'debt')])
   }
   const series = [
     ['Nettovermögen', 'net', 4],
@@ -115,11 +116,11 @@ export function Reports() {
         {has(fields[6]) && (
           <Section title="Sparziele">
             {data.plan.pots.map((p) => (
-              <Row key={p.id} title={p.name} detail={p.deadline} amount={last.pots.get(p.id)}>
-                <small>
-                  Ziel <Money value={p.target} />
-                </small>
-              </Row>
+              <MetricButton
+                key={p.id}
+                className="row"
+                item={[p.name, last.pots.get(p.id) ?? 0, potDetail(last, p, last.date)]}
+              />
             ))}
           </Section>
         )}
@@ -128,11 +129,29 @@ export function Reports() {
             {data.plan.assets
               .filter((a) => a.bank)
               .map((a) => (
-                <Row
+                <MetricButton
                   key={a.id}
-                  title={a.bank}
-                  detail={a.name}
-                  amount={sum(rows, (r) => r.savingByAccount.get(a.id) ?? 0)}
+                  className="row"
+                  item={[
+                    a.bank + ' · ' + a.name,
+                    sum(rows, (r) => r.savingByAccount.get(a.id) ?? 0),
+                    {
+                      build: () => ({
+                        groups: rows.map((r) => ({
+                          title: periodLabel(month(r.date)),
+                          lines: r.lines.saving.filter((e) => e.destination === a.id),
+                        })),
+                        add: {
+                          type: 'Rücklage',
+                          category: 'Sparrate',
+                          destination: a.id,
+                          interval: 'Einmalig',
+                          date: last.date,
+                          fixed: false,
+                        },
+                      }),
+                    },
+                  ]}
                 />
               ))}
           </Section>
@@ -140,7 +159,15 @@ export function Reports() {
         {has(fields[9]) && (
           <Section title="Nächste zwölf Monate · Schätzung">
             {planForecast(data, 12).map((r) => (
-              <Row key={r.date} title={periodLabel(month(r.date))} detail="Nettovermögen" amount={r.net} />
+              <MetricButton
+                key={r.date}
+                className="row"
+                item={[
+                  periodLabel(month(r.date)) + ' · Nettovermögen',
+                  r.net,
+                  { build: () => balanceDetail(projectedPlan, r, r.date, 'net') },
+                ]}
+              />
             ))}
           </Section>
         )}

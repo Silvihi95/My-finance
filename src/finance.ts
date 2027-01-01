@@ -49,7 +49,7 @@ export type AccountMovement = {
     | 'Kontostandsabgleich'
   other?: string
 }
-type Journal = { movements: AccountMovement[]; warnings: string[] }
+type Journal = { movements: AccountMovement[]; warnings: string[]; potMovements: (Line & { pot: string })[] }
 
 export function occurrence(p: Payment, m: string) {
   const delta = index(m) - index(p.date)
@@ -192,6 +192,26 @@ export function loanPlan(plan: Plan, l: Loan) {
     return result
   })
   return schedule({ ...l, extras: [...l.extras, ...extras] })
+}
+export function bookInstallments(
+  plan: Plan,
+  book: ReturnType<typeof ledger>,
+  id: string,
+  date: string,
+): Plan {
+  const result = book.loans.find((x) => x.loan.id === id)
+  const purchase = plan.payments.find((p) => p.id === id)
+  if (!result || date > today() || (purchase && !isBooked(purchase, purchase.date))) return plan
+  const paid = result.rows.filter((r) => r.date <= date).map((r) => r.date)
+  const payments = plan.payments.map((p) =>
+    p.id !== id
+      ? p
+      : { ...p, funding: p.funding.map((part) => (part.type === 'Kredit' ? { ...part, paid } : part)) },
+  )
+  const loans = plan.loans.map((l) =>
+    l.id !== id ? l : { ...l, paid, bookedUntil: '', booked: l.payout || l.booked },
+  )
+  return { ...plan, payments, loans }
 }
 export function ledger(plan: Plan) {
   const effective = effectivePayments(plan.payments)
@@ -425,6 +445,7 @@ export function ledger(plan: Plan) {
         date: date || endOf(m),
         booked: Boolean(date && isBooked(p, date)),
         series: !date,
+        monthlyShare: paymentInterval(p) > 1 ? paymentAmount(p, m) : undefined,
         amount: round(paymentAmount(p, m) / paymentInterval(p)),
       }
     })
@@ -449,8 +470,12 @@ export function ledger(plan: Plan) {
         account: e.account,
         category: e.category,
         booked: e.booked,
+        status: e.status,
         loan: 'source' in e && e.source === 'loan',
         ...('series' in e && e.series ? { series: true, booked: undefined, note: 'Monatsanteil' } : {}),
+        ...('monthlyShare' in e && e.monthlyShare !== undefined
+          ? { gross: e.monthlyShare, note: 'Monatsanteil' }
+          : {}),
         ...(e.funding.length && e.amount !== amount ? { gross: e.amount } : {}),
       }
     }
@@ -501,9 +526,12 @@ export function ledger(plan: Plan) {
       )
     }
     const categories = new Map<string, number>()
+    const categoryLines: Line[] = []
     for (const entry of plannedList) {
-      if (entry.type === 'Ausgabe' || entry.type === 'Betriebsausgabe')
+      if (entry.type === 'Ausgabe' || entry.type === 'Betriebsausgabe') {
         categories.set(entry.category, round((categories.get(entry.category) ?? 0) + entry.amount))
+        categoryLines.push(entryLine(entry, entry.amount))
+      }
     }
     const charge = (e: (typeof list)[number]) => (e.funding.length ? allocation(e).budget : -e.flow)
     const purchases = sum(
@@ -514,7 +542,9 @@ export function ledger(plan: Plan) {
       ...normal.filter((e) => e.type === 'Einnahme').map((e) => entryLine(e, e.amount)),
       ...single.filter((e) => e.flow > 0).map((e) => entryLine(e, e.flow)),
     ]
-    const creditLines = list.filter((e) => e.source === 'loan').map((e) => entryLine(e, e.amount))
+    const creditLines = list
+      .filter((e) => e.source === 'loan')
+      .map((e) => ({ ...entryLine(e, e.amount), asOf: endOf(m) }))
     const costs = (fixed: boolean) => [
       ...normal.filter((e) => e.type === 'Ausgabe' && e.fixed === fixed).map((e) => entryLine(e, e.amount)),
       ...single
@@ -658,6 +688,7 @@ export function ledger(plan: Plan) {
         }),
       )
     const variable = round(subtotal(otherLines) + subtotal(leisureLines))
+    if (provision) categoryLines.push({ ...leisureLines.at(-1)!, category: 'Offenes Freizeitbudget' })
     if (provision)
       categories.set(
         'Offenes Freizeitbudget',
@@ -669,6 +700,7 @@ export function ledger(plan: Plan) {
       (e) => e.amount,
     )
     const lines = {
+      categories: categoryLines,
       bonus: bonuses,
       special: specialLines,
       purchases: single
@@ -685,9 +717,21 @@ export function ledger(plan: Plan) {
       paidFunded: paidCoverage.lines,
       paidIncome: actualList.filter((e) => e.flow > 0).map((e) => entryLine(e, e.flow)),
       paidFixed: actualList.filter((e) => e.flow < 0 && e.fixed).map((e) => entryLine(e, charge(e))),
-      paidVariable: actualList
-        .filter((e) => e.flow < 0 && !e.fixed)
+      paidLeisure: actualList
+        .filter((e) => e.variableCategory)
         .map((e) => entryLine(e, charge(e) - (paidCoverage.byEntry.get(e.id) ?? 0))),
+      paidOther: actualList
+        .filter((e) => !e.variableCategory && e.flow < 0 && !e.fixed)
+        .map((e) => entryLine(e, charge(e))),
+      paidWealth: actualList
+        .filter((e) => e.funding.length)
+        .map((e) => entryLine(e, allocation(e).wealth))
+        .filter((e) => e.amount),
+      paidFinanced: actualList
+        .filter((e) => e.funding.length)
+        .map((e) => entryLine(e, allocation(e).credit?.amount ?? 0))
+        .filter((e) => e.amount),
+
       incoming: bookedFlows.filter((e) => e.flow > 0).map((e) => entryLine(e, e.flow)),
       outgoing: bookedFlows.filter((e) => e.flow < 0).map((e) => entryLine(e, -e.flow)),
       wealth: single
@@ -798,6 +842,22 @@ export function ledger(plan: Plan) {
         booked: e.booked,
       })
     }
+    const changePot = (pot: string, delta: number) => {
+      const before = pots.get(pot) ?? 0
+      const after = Math.max(0, round(before + delta))
+      pots.set(pot, after)
+      if (after !== before)
+        journal?.potMovements.push({
+          pot,
+          id: e.id,
+          name: e.name,
+          amount: round(after - before),
+          date: e.date,
+          category: e.category,
+          booked: e.booked,
+          account: plan.pots.find((p) => p.id === pot)?.account,
+        })
+    }
     if (e.funding.length) {
       const { parts, budget } = allocation(e)
       if (budget && !active(e.account)) return warn()
@@ -809,8 +869,7 @@ export function ledger(plan: Plan) {
         const key = fundingAccount(plan, part)
         if (!key) continue
         add(key, -part.amount, 'Einmalige Anschaffungen')
-        if (part.type === 'Rücklagen')
-          pots.set(part.pot, Math.max(0, round((pots.get(part.pot) ?? 0) - part.amount)))
+        if (part.type === 'Rücklagen') changePot(part.pot, -part.amount)
       }
       return
     }
@@ -831,8 +890,7 @@ export function ledger(plan: Plan) {
       return warn()
     const assigned = e.allocation === 'Spartopf' ? allocated(e) : e.type === 'Rücklage' ? e.amount : 0
     const release = e.type === 'Entnahme' || e.type === 'Ausgabe' ? e.amount : 0
-    if (pot && active(pot.account) && (assigned || release))
-      pots.set(pot.id, Math.max(0, round((pots.get(pot.id) ?? 0) + assigned - release)))
+    if (pot && active(pot.account) && (assigned || release)) changePot(pot.id, assigned - release)
     if (e.type === 'Wertpapierkauf') {
       add(account, -round(e.amount + e.fee), 'Ausgaben', e.destination)
       holdings.set(e.destination, round((holdings.get(e.destination) || 0) + e.amount))
@@ -895,7 +953,7 @@ export function ledger(plan: Plan) {
   }
   const snapshot = (date: string) => {
     const balances = new Map(accounts.filter((a) => a.date <= date).map((a) => [a.id, a.amount]))
-    const journal: Journal = { movements: [], warnings: [] }
+    const journal: Journal = { movements: [], warnings: [], potMovements: [] }
     let openingBalances = new Map(balances)
     const opening = openingDate(accounts)
     const from =
@@ -910,10 +968,14 @@ export function ledger(plan: Plan) {
         .sort()[0] ||
       date
     const pots = new Map(plan.pots.map((p) => [p.id, p.start && p.start > date ? 0 : p.amount]))
+    let openingPots = new Map(pots)
     const holdings = new Map<string, number>()
     for (let i = 0; i <= index(date) - index(from); i++) {
       const m = month(shift(from, i))
-      if (m === month(date)) openingBalances = new Map(balances)
+      if (m === month(date)) {
+        openingBalances = new Map(balances)
+        openingPots = new Map(pots)
+      }
       for (const e of events(m)) {
         if (e.date < from || e.date > date) continue
         apply(balances, pots, holdings, e, m === month(date) ? journal : undefined)
@@ -930,6 +992,7 @@ export function ledger(plan: Plan) {
       ...valuation(balances, pots, assetBalances, pensionCapital, debt(date)),
       holdings,
       openingBalances,
+      openingPots,
       ...journal,
     }
   }
@@ -991,9 +1054,14 @@ function projectMonths(plan: Plan, book: ReturnType<typeof ledger>, count: numbe
     const future = events.filter((e) => !e.booked)
     const journal: Journal =
       i === 0
-        ? { movements: [...initial.movements], warnings: [...initial.warnings] }
-        : { movements: [], warnings: [] }
+        ? {
+            movements: [...initial.movements],
+            warnings: [...initial.warnings],
+            potMovements: [...initial.potMovements],
+          }
+        : { movements: [], warnings: [], potMovements: [] }
     const openingBalances = new Map(i === 0 ? initial.openingBalances : balances)
+    const openingPots = new Map(i === 0 ? initial.openingPots : pots)
     const salaries = events.filter(isSalary)
     for (const salary of salaries) {
       if (salary.interval !== 'Einmalig' || salary.original || salary.additionalSalary) continue
@@ -1042,7 +1110,10 @@ function projectMonths(plan: Plan, book: ReturnType<typeof ledger>, count: numbe
       }
     }
     for (const p of plan.pots)
-      if (p.start && p.start > now && p.start.startsWith(m) && p.start <= date) pots.set(p.id, p.amount)
+      if (p.start && p.start > now && p.start.startsWith(m) && p.start <= date) {
+        pots.set(p.id, p.amount)
+        openingPots.set(p.id, p.amount)
+      }
     let reduction = 0
     for (const p of book.plannedPots(m)) {
       if (!fullMonth || (!i && !p.automatic && (!p.start || p.start < now))) continue
@@ -1085,6 +1156,7 @@ function projectMonths(plan: Plan, book: ReturnType<typeof ledger>, count: numbe
           ...book.template,
           id: p.id,
           name: p.name,
+          category: 'Sparrate',
           date,
           amount: applied,
           flow: 0,
@@ -1161,6 +1233,7 @@ function projectMonths(plan: Plan, book: ReturnType<typeof ledger>, count: numbe
       date,
       ...state,
       openingBalances,
+      openingPots,
       ...journal,
       warnings: [...pending],
       cost,

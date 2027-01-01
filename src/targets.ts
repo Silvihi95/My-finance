@@ -24,7 +24,7 @@ export function goalProgress(plan: Plan, g: Goal, rows = forecast(plan, 120), da
     (p) => ['Studium', 'Studiengebühren'].includes(p.category) && p.type === 'Ausgabe',
   )
   const outstanding = (date: string) =>
-    studies.filter((p) => (p.interval === 'Einmalig' ? p.date > date : !p.end || p.end > date)).length
+    studies.filter((p) => (p.interval === 'Einmalig' ? p.date > date : !p.end || p.end > date))
   const reverse = g.type === 'Schuldenfrei' || g.type === 'Studienende'
   const value = (r: Omit<typeof snap, 'other' | 'holdings'>, date: string) => {
     if (g.pot) return r.pots.get(g.pot) ?? 0
@@ -33,7 +33,7 @@ export function goalProgress(plan: Plan, g: Goal, rows = forecast(plan, 120), da
       case 'Schuldenfrei':
         return r.debt
       case 'Studienende':
-        return outstanding(date)
+        return outstanding(date).length
       case 'Vorsorge':
         return r.pensionCapital
       case 'Nettovermögen':
@@ -58,7 +58,7 @@ export function goalProgress(plan: Plan, g: Goal, rows = forecast(plan, 120), da
       ? 100
       : 0
     : Math.min(100, Math.max(0, Math.floor((current / g.target) * 100)))
-  return { current, missing, reached, rate, percent, months, reverse }
+  return { current, missing, reached, rate, percent, months, reverse, snap, now, studies: outstanding(now) }
 }
 
 export function purchasePlan(plan: Plan, p: Purchase, date = p.date): Scenario {

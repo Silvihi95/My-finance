@@ -1,3 +1,5 @@
+import { budgetDetail, type BudgetKey } from './details.ts'
+import { MetricButton, type MetricItem } from './metricDialog.tsx'
 import { planningDay, round } from './model.ts'
 import { useState, useMemo } from 'react'
 import { month, shift, today, index, type Plan } from './model.ts'
@@ -6,7 +8,7 @@ import { monthsToAge } from './retirement.ts'
 import { Chart, Section, Pager, periodLabel, Select, Money, useApp } from './ui.tsx'
 
 const palette = ['#578977', '#b98939', '#a9556b', '#55768e', '#86779e', '#ab734a', '#81a9ad']
-export function Ring({ items }: { items: [string, number][] }) {
+export function Ring({ items }: { items: MetricItem[] }) {
   const { data } = useApp()
   const [selected, select] = useState(0)
   const positive = items.filter(([, v]) => v > 0)
@@ -33,19 +35,19 @@ export function Ring({ items }: { items: [string, number][] }) {
         </div>
       </div>
       <div className="ringList">
-        {positive.map(([key, v], i) => (
-          <button
+        {positive.map(([key, v, detail], i) => (
+          <MetricButton
             key={key}
-            aria-pressed={current[0] === key}
-            onClick={() => select(i)}
-            onPointerEnter={() => select(i)}
+            item={[key, v, detail]}
+            className={current[0] === key ? 'ringCurrent' : ''}
+            onHover={() => select(i)}
           >
             <i style={{ background: palette[i % palette.length] }} />
             {key}
             <b>
               <Money value={v} />
             </b>
-          </button>
+          </MetricButton>
         ))}
       </div>
     </div>
@@ -53,17 +55,27 @@ export function Ring({ items }: { items: [string, number][] }) {
 }
 export function BudgetRing({ budget: b }: { budget: ReturnType<typeof monthTimeline>['rows'][number] }) {
   const [mode, set] = useState('Budget')
-  const items: [string, number][] =
+  const view = (key: BudgetKey, sign = 1) => budgetDetail([b], key, sign)
+  const items: MetricItem[] =
     mode === 'Budget'
       ? [
-          ['Fixkosten', b.fixed - b.credit],
-          ['Kreditraten', b.credit],
-          ['Freizeit & Konsum', b.leisure],
-          ['Sonstige variable Kosten', round(b.variable - b.leisure)],
-          ['Sparrate', b.saving],
-          ['Frei', b.free],
+          ['Fixkosten', b.fixed - b.credit, view('fixed', -1)],
+          ['Kreditraten', b.credit, view('credit', -1)],
+          ['Freizeit & Konsum', b.leisure, view('leisure', -1)],
+          ['Sonstige variable Kosten', round(b.variable - b.leisure), view('otherVariable', -1)],
+          ['Sparrate', b.saving, view('saving')],
+          ['Frei', b.free, view('free')],
         ]
-      : [...b.categories].sort((a, b) => b[1] - a[1])
+      : [...b.categories]
+          .sort((a, b) => b[1] - a[1])
+          .map(([title, value]) => [
+            title,
+            value,
+            {
+              groups: [{ title, lines: b.lines.categories.filter((e) => e.category === title) }],
+              subtitle: month(b.date),
+            },
+          ])
   return (
     <Section
       title="Budgetverteilung"

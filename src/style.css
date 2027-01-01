@@ -711,6 +711,21 @@ dialog:has(.accountDetails) {
   display: grid;
   grid-template-columns: auto 1fr auto;
 }
+.goal.metricButton {
+  padding-right: 23px;
+}
+.goal .metricArrow {
+  position: absolute;
+  right: 0;
+  top: 24px;
+}
+.metricDetails .metricLine > b {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.metricDetails > details {
+  overflow-wrap: anywhere;
+}
 .wide {
   grid-column: 1/-1;
 }
@@ -1528,7 +1543,7 @@ dialog .sectionHead h3 {
   text-align: left;
   font-size: 12px;
 }
-.ringList button[aria-pressed='true'] {
+.ringList button.ringCurrent {
   background: var(--soft);
 }
 .ringList b {
