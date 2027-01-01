@@ -322,11 +322,13 @@ export function Chart({
   dates,
   estimated,
   known,
+  opening = false,
 }: {
   series: { name: string; values: number[] }[]
   dates: string[]
   estimated?: boolean[]
   known?: boolean[]
+  opening?: boolean
 }) {
   const { data } = useApp()
   const ref = useRef<HTMLCanvasElement>(null)
@@ -334,6 +336,10 @@ export function Chart({
   const [hidden, hide] = useState<string[]>([])
   const visible = series.filter((s) => !hidden.includes(s.name))
   const selected = cursor >= 0 && cursor < dates.length ? cursor : dates.length - 1
+  const label =
+    opening && !selected
+      ? 'Anfangsbestand · ' + dateLabel(dates[selected])
+      : periodLabel(month(dates[selected]))
   const values = visible.flatMap((s) => s.values.filter((_, i) => known?.[i] !== false))
   const min = Math.min(0, ...values),
     max = Math.max(1, ...values)
@@ -378,7 +384,8 @@ export function Chart({
       const count = Math.min(dates.length, Math.max(2, Math.floor((w - pad) / 75)))
       for (let i = 0; i < count; i++) {
         const j = Math.round((i * (dates.length - 1)) / Math.max(count - 1, 1))
-        c.fillText(dateLabel(dates[j], { month: 'short', year: '2-digit' }), x(j), h - 6)
+        const tick = opening && j === 0 ? 'Start' : dateLabel(dates[j], { month: 'short', year: '2-digit' })
+        c.fillText(tick, x(j), h - 6)
       }
       for (const s of visible) {
         const color = colors[series.indexOf(s) % colors.length]
@@ -449,8 +456,12 @@ export function Chart({
         aria-valuemin={1}
         aria-valuemax={dates.length}
         aria-valuenow={selected + 1}
-        aria-valuetext={periodLabel(month(dates[selected]))}
+        aria-valuetext={label}
         onKeyDown={(e) => {
+          if (e.key === 'Home' || e.key === 'End') {
+            e.preventDefault()
+            setCursor(e.key === 'Home' ? 0 : dates.length - 1)
+          }
           if (['ArrowRight', 'ArrowLeft'].includes(e.key)) {
             e.preventDefault()
             setCursor(Math.max(0, Math.min(dates.length - 1, selected + (e.key === 'ArrowRight' ? 1 : -1))))
@@ -490,7 +501,7 @@ export function Chart({
       />
       <div className="chartValues">
         <small>
-          {periodLabel(month(dates[selected]))}{' '}
+          {label}{' '}
           {known?.[selected] === false
             ? '· Keine historischen Daten'
             : estimated?.[selected]

@@ -26,52 +26,56 @@ export function potRate(p: Pot, m: string, amount = p.amount) {
 }
 
 export function savingTotals(plan: Plan, balances: Map<string, number>, pots: Map<string, number>) {
-  const covered = new Map<string, number>()
-  let emergency = 0,
-    bound = 0
+  const covered = new Map<string, { emergency: number; bound: number }>()
   for (const p of plan.pots) {
     if (!balances.has(p.account)) continue
-    const value = pots.get(p.id) ?? 0
-    if (p.emergency) emergency += value
-    else bound += value
-    covered.set(p.account, (covered.get(p.account) ?? 0) + value)
+    const assigned = covered.get(p.account) ?? { emergency: 0, bound: 0 }
+    assigned[p.emergency ? 'emergency' : 'bound'] += pots.get(p.id) ?? 0
+    covered.set(p.account, assigned)
   }
   let savings = 0,
-    locked = 0
+    locked = 0,
+    emergency = 0,
+    bound = 0,
+    reserve = 0,
+    savingsAccounts = 0
   const freeBalances = new Map(balances)
   const shortfalls = new Map<string, number>()
   for (const a of plan.assets) {
     if (a.type !== 'Guthaben' || !balances.has(a.id)) continue
     const balance = balances.get(a.id)!
-    const reserved = covered.get(a.id) ?? 0
-    if (reserved > balance) shortfalls.set(a.id, round(reserved - balance))
-    const free =
-      balance -
-      sum(
-        plan.pots.filter((p) => p.account === a.id && !p.emergency),
-        (p) => pots.get(p.id) ?? 0,
-      )
+    const assigned = covered.get(a.id) ?? { emergency: 0, bound: 0 }
+    const reserved = round(assigned.bound + assigned.emergency)
+    if (reserved && reserved > balance) shortfalls.set(a.id, round(reserved - balance))
+    const funded = Math.max(0, balance)
+    const restricted = Math.min(funded, assigned.bound)
+    const emergencyFunds = Math.min(funded - restricted, assigned.emergency)
+    const remainder = Math.max(0, funded - restricted - emergencyFunds)
+    reserve += restricted + emergencyFunds
+    emergency += emergencyFunds
+    bound += restricted
+    // A pot labels funds already held in the account. Count each euro only once.
+    savings += restricted + emergencyFunds
     switch (a.purpose) {
       case 'Freie Ersparnisse':
-        savings += Math.max(0, balance)
+        savingsAccounts += balance
+        savings += remainder
         break
       case 'Zweckgebunden':
-        savings += Math.max(0, balance)
-        bound += Math.max(0, free)
+        savingsAccounts += balance
+        savings += remainder
+        bound += remainder
         break
       case 'Gebundenes Vermögen':
-        locked += Math.max(0, free)
-        break
-      default:
-        savings += Math.min(reserved, Math.max(0, balance))
+        locked += remainder
     }
-    freeBalances.set(
-      a.id,
-      a.purpose === 'Zweckgebunden' || a.purpose === 'Gebundenes Vermögen' ? 0 : round(free),
-    )
+    const free =
+      a.purpose === 'Zweckgebunden' || a.purpose === 'Gebundenes Vermögen'
+        ? emergencyFunds
+        : balance - restricted
+    freeBalances.set(a.id, round(free))
   }
   const cash = sum([...balances.values()], (v) => v)
-  const reserve = sum([...covered.values()], (v) => v)
   return {
     shortfalls,
     freeBalances,
@@ -79,7 +83,8 @@ export function savingTotals(plan: Plan, balances: Map<string, number>, pots: Ma
     emergency: round(emergency),
     bound: round(bound),
     locked: round(locked),
-    reserve,
+    reserve: round(reserve),
+    savingsAccounts: round(savingsAccounts),
     savings: round(Math.max(0, savings)),
     freeSavings: round(Math.max(0, savings - bound)),
     available: round(cash - bound - locked),

@@ -44,6 +44,7 @@ const fields = {
   debt: 'Schulden',
   reserve: 'Rücklagen',
   net: 'Nettovermögen',
+  gross: 'Gesamtvermögen',
   assets: 'Anlagen',
   emergency: 'Notgroschen',
   cost: 'Kreditkosten bisher',
@@ -99,6 +100,7 @@ export function Forecast() {
       </p>
       <Metrics
         items={[
+          ['Gesamtvermögen', last.gross],
           ['Nettovermögen', last.net],
           ['Guthaben', last.cash],
           ['Verfügbar', last.available],
@@ -109,9 +111,9 @@ export function Forecast() {
       />
       <Section title="Vermögensentwicklung">
         <Chart
-          estimated={rows.map(() => true)}
+          estimated={rows.map((r) => r.estimated)}
           dates={rows.map((r) => r.date)}
-          series={(['net', 'cash', 'debt', 'savings', 'pensionCapital'] as const).map((k) => ({
+          series={(['gross', 'net', 'cash', 'debt', 'savings', 'pensionCapital'] as const).map((k) => ({
             name: fields[k],
             values: rows.map((r) => r[k]),
           }))}
@@ -353,14 +355,7 @@ export function Scenarios() {
                 <th>Gesamtvermögen</th>
                 {last.map((r, i) => (
                   <td key={i}>
-                    <Money
-                      value={
-                        r.cash +
-                        r.assets +
-                        r.pensionCapital -
-                        delta(i, baseline.cash + baseline.assets + baseline.pensionCapital)
-                      }
-                    />
+                    <Money value={r.gross - delta(i, baseline.gross)} />
                   </td>
                 ))}
               </tr>

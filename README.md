@@ -118,6 +118,12 @@ Ein fester Restwert wird im Fahrzeugvergleich linear auf die Haltedauer verteilt
 
 ### Prognose und Nebengewerbe
 
+Das Dashboard zeigt Gesamtvermögen, Nettovermögen und Ersparnisse vom Anfangsbestand bis zum letzten Monatsende des gewählten Zeitraums. Mit **Pos1** und **Ende** oder durch Antippen kannst du Start und Ende auswählen. Bei zwölf Monaten sind es 13 Punkte. Unter **Kontostand** kannst du jedes Sparkonto einzeln prüfen.
+
+Die Monatsendstände bilden die Grundlage für den Folgemonat. Eine einzelne Einzahlung in einen Spartopf ersetzt nur die Rate dieses Monats. In den folgenden Monaten gilt wieder die hinterlegte Rate. Einmalige Entnahmen wirken am Zahlungstag. Bei einem geschlossenen Monat geht der verbuchte Bestand in den Folgemonat ein.
+
+Die Ersparnisse enthalten die Guthaben der Sparkonten und die gedeckten Rücklagen auf anderen Konten. Der Notgroschen ist Teil der frei verfügbaren Rücklagen. Bei einer Unterdeckung werden zuerst die zweckgebundenen Beträge berücksichtigt. Die eingegebenen Spartopfstände bleiben erhalten und die App weist auf die Differenz hin.
+
 Die Prognose beginnt im gewählten Planungsmonat und reicht bis zu 1.440 Monate. Alternativ direkt bis zum Rentenbeginn oder zum eingestellten Zielalter planen. Sie ergänzt das heutige Guthaben um die noch fälligen Zahlungen. Die Werte am Monatsende berücksichtigen Verkaufserlöse, auslaufende Verpflichtungen, Kreditaufnahmen und Änderungen der Sparraten. Die Rücklagen beginnen mit dem aktuellen Stand der Spartöpfe und wachsen bei manuellen Topfraten ab dem nächsten Monat. Automatische Rücklagen starten im laufenden Monat. Die Zieltermine gehen von monatlichen Einzahlungen aus. Spartopfstände starten beim eingegebenen Betrag. Verbuchte, dem Topf zugewiesene Einnahmen erhöhen diesen Stand. Monatliche Sparraten sind Planwerte. Bei einem verknüpften Konto wird die zweckgebundene Summe vom frei verfügbaren Guthaben abgezogen.
 
 Die Wertentwicklung von Anlagen wird mit dem eingegebenen Jahresfaktor auf Monatsbasis fortgeschrieben. Alle zukünftigen Werte sind Annahmen. Szenarien besitzen unabhängige Kopien ihrer Ausgangsdaten. Spätere Änderungen am aktuellen Plan werden nicht automatisch übernommen.

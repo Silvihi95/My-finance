@@ -1,7 +1,7 @@
 import { planningDay } from './model.ts'
 import { useState, useMemo } from 'react'
 import { month, shift, today, index, type Plan } from './model.ts'
-import { ledger, monthRows, outlookPlan } from './finance.ts'
+import { monthTimeline, outlookPlan } from './finance.ts'
 import { monthsToAge } from './retirement.ts'
 import { Chart, Section, Pager, periodLabel, Select, Money, useApp } from './ui.tsx'
 
@@ -51,9 +51,8 @@ export function Ring({ items }: { items: [string, number][] }) {
     </div>
   )
 }
-export function BudgetRing({ plan, m }: { plan: Plan; m: string }) {
+export function BudgetRing({ budget: b }: { budget: ReturnType<typeof monthTimeline>['rows'][number] }) {
   const [mode, set] = useState('Budget')
-  const b = ledger(plan).budget(m, true)
   const items: [string, number][] =
     mode === 'Budget'
       ? [
@@ -92,6 +91,8 @@ const seriesNames = [
   'Vermögen',
   'Frei verfügbare Rücklagen',
   'Zweckgebundene Rücklagen',
+  'Notgroschen',
+  'Verfügbares Guthaben',
   'Alle Sparkonten',
   'Kontostand',
   'Einnahmen und Ausgaben',
@@ -99,7 +100,15 @@ const seriesNames = [
   'Restschulden',
   'Altersvorsorge',
 ]
-export function Trends({ plan, account }: { plan: Plan; account?: string }) {
+export function Trends({
+  plan,
+  account,
+  timeline,
+}: {
+  plan: Plan
+  account?: string
+  timeline?: ReturnType<typeof monthTimeline>
+}) {
   const { data } = useApp()
   const now = planningDay(data)
   const [year, setYear] = useState(now.slice(0, 4))
@@ -126,37 +135,43 @@ export function Trends({ plan, account }: { plan: Plan; account?: string }) {
           ? year + '-12'
           : month(shift(first, count - 1))
   const length = index(last) - index(first) + 1
-  const rows = useMemo(
+  const projection = useMemo(
     () =>
       first >= month(data.startDate) && length > 0 && length <= 1440 && index(last) - index(now) < 1440
-        ? monthRows(
+        ? (range === 'Kommende 12 Monate' && timeline) ||
+          monthTimeline(
             outlookPlan(plan, data.outlook),
             Array.from({ length }, (_, i) => month(shift(first, i))),
           )
-        : [],
-    [plan, first, last, length, data.outlook],
+        : undefined,
+    [plan, first, last, length, data.outlook, data.startDate, range, timeline],
   )
+  const rows = projection?.rows ?? []
+  const opening =
+    series !== 'Einnahmen und Ausgaben' && series !== 'Sparraten' ? projection?.opening : undefined
+  const points = opening ? [opening, ...rows] : rows
   const names =
     series === 'Vermögen'
-      ? ['Gesamtvermögen', 'Nettovermögen']
+      ? ['Gesamtvermögen', 'Nettovermögen', 'Ersparnisse']
       : series === 'Einnahmen und Ausgaben'
         ? ['Einnahmen', 'Ausgaben']
         : [series]
   const values = names.map((name) => ({
     name,
-    values: rows.map((r) => {
-      const b = r.estimated ? r : r.paid
+    values: points.map((r, i) => {
+      const row = rows[opening ? i - 1 : i]
+      const b = row?.estimated ? row : row?.paid
       switch (name) {
         case 'Gesamtvermögen':
-          return r.net + r.debt
+          return r.gross
         case 'Nettovermögen':
           return r.net
         case 'Einnahmen':
-          return b.income
+          return b?.income ?? 0
         case 'Ausgaben':
-          return b.fixed + b.variable
+          return b ? b.fixed + b.variable : 0
         case 'Sparraten':
-          return b.saving
+          return b?.saving ?? 0
         case 'Restschulden':
           return r.debt
         case 'Altersvorsorge':
@@ -165,12 +180,12 @@ export function Trends({ plan, account }: { plan: Plan; account?: string }) {
           return r.freeSavings
         case 'Zweckgebundene Rücklagen':
           return r.bound
+        case 'Notgroschen':
+          return r.emergency
+        case 'Verfügbares Guthaben':
+          return r.available
         case 'Alle Sparkonten':
-          return plan.assets
-            .filter(
-              (a) => a.type === 'Guthaben' && ['Freie Ersparnisse', 'Zweckgebunden'].includes(a.purpose),
-            )
-            .reduce((v, a) => v + (r.balances.get(a.id) ?? 0), 0)
+          return r.savingsAccounts
         case 'Kontostand':
           return chosen ? (r.balances.get(chosen) ?? r.assetBalances.get(chosen) ?? 0) : r.cash
         default:
@@ -178,11 +193,11 @@ export function Trends({ plan, account }: { plan: Plan; account?: string }) {
       }
     }),
   }))
-  const known = rows.map(
+  const known = points.map(
     (r) =>
       r.known &&
       (series !== 'Kontostand' || !chosen || r.balances.has(chosen) || r.assetBalances.has(chosen)) &&
-      (series !== 'Altersvorsorge' || r.estimated),
+      (series !== 'Altersvorsorge' || r.estimated || r.date >= today()),
   )
   return (
     <Section
@@ -230,9 +245,10 @@ export function Trends({ plan, account }: { plan: Plan; account?: string }) {
       {rows.length ? (
         <>
           <Chart
-            dates={rows.map((r) => r.date)}
+            opening={Boolean(opening)}
+            dates={points.map((r) => r.date)}
             series={values}
-            estimated={rows.map((r) => r.estimated)}
+            estimated={points.map((r) => r.estimated)}
             known={known}
           />
           <small>

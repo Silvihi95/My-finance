@@ -369,13 +369,14 @@ test('Umbuchungen zählen nicht zum Budget und Entnahmen reduzieren die Rücklag
 })
 test('Fällige Ausgabe löst die Zweckbindung und belastet nur einmal das Konto', () => {
   const p = plan()
+  p.assets[1].amount = 1200
   const pot = { ...newPot(), name: 'Versicherung', target: 1200, amount: 1200, account: p.assets[1].id }
   p.pots = [pot]
   p.payments = [
     pay(600, 'Ausgabe', { pot: pot.id, account: pot.account, interval: 'Einmalig', booked: true }),
   ]
   const r = forecast(p, 1)[0]
-  assert.equal(r.cash, 5400)
+  assert.equal(r.cash, 5600)
   assert.equal(r.bound, 600)
   assert.equal(r.paid.fixed, 600)
   assert.equal(r.paid.saving, 0)
@@ -449,6 +450,7 @@ test('Jahresrücklage endet centgenau bei Fälligkeit', () => {
   p.pots = [
     {
       ...newPot(),
+      sourceAccount: p.assets[0].id,
       account: p.assets[1].id,
       name: 'Jahresbeitrag',
       target: 1200,
@@ -459,6 +461,8 @@ test('Jahresrücklage endet centgenau bei Fälligkeit', () => {
   ]
   const rows = forecast(p, 7)
   assert.equal(rows[5].reserve, 1200)
+  assert.equal(rows[5].cash, 6000)
+  assert.equal(rows[5].balances.get(p.assets[1].id), 2000)
   assert.equal(rows[6].saving, 0)
   assert.equal(rows[5].saving, 166.65)
 })
@@ -472,6 +476,30 @@ test('Zweckgebundene Konten und gebundene Anlagen werden vom freien Guthaben get
   assert.equal(snap.bound, 1000)
   assert.equal(snap.locked, 5000)
   assert.equal(snap.net, 6000)
+})
+test('Purpose-bound accounts and emergency pots do not double count or exceed the actual balance', () => {
+  const p = plan()
+  const savings = p.assets[1]
+  savings.purpose = 'Zweckgebunden'
+  p.pots = [
+    { ...newPot(), name: 'Reserve', account: savings.id, amount: 300, target: 500, emergency: true },
+    { ...newPot(), name: 'Reise', account: savings.id, amount: 400, target: 900 },
+  ]
+  const r = ledger(p).snapshot(now)
+  assert.equal(r.savings, 1000)
+  assert.equal(r.emergency, 300)
+  assert.equal(r.bound, 700)
+  assert.equal(r.freeSavings, 300)
+  assert.equal(r.available, 5300)
+  assert.equal(r.freeBalances.get(savings.id), 300)
+  p.pots[1].amount = 900
+  const shortfall = ledger(p).snapshot(now)
+  assert.equal(shortfall.shortfalls.get(savings.id), 200)
+  assert.equal(shortfall.emergency, 100)
+  assert.equal(shortfall.reserve, 1000)
+  assert.equal(shortfall.available, 5100)
+  assert.equal(shortfall.gross, 6000)
+  assert.equal(shortfall.pots.get(p.pots[0].id), 300)
 })
 test('Kontostandsabgleich ohne Budgetwirkung, Folgemonat übernimmt Korrektur', () => {
   const p = plan()

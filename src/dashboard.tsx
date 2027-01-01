@@ -1,4 +1,4 @@
-import { planningDay, month as periodKey } from './model.ts'
+import { planningDay } from './model.ts'
 import { Trends, BudgetRing } from './insights.tsx'
 import { Milestones } from './goals.tsx'
 import { notice } from './contracts.tsx'
@@ -41,7 +41,7 @@ import {
   newAsset,
   type Pot,
 } from './model.ts'
-import { ledger, targetDate, atDate, planForecast, outlookPlan } from './finance.ts'
+import { ledger, targetDate, atDate, monthTimeline, outlookPlan, planForecast } from './finance.ts'
 import { Section, Modal, Empty, Row, Money, Add, dateLabel, useApp, more, Metrics } from './ui.tsx'
 
 const icons: Record<string, typeof House> = {
@@ -62,9 +62,8 @@ export function PaymentIcon({ category }: { category: string }) {
     </span>
   )
 }
-export function Goal({ pot }: { pot: Pot }) {
+export function Goal({ pot, amount }: { pot: Pot; amount: number }) {
   const { edit, data } = useApp()
-  const amount = atDate(data).snap.pots.get(pot.id) ?? pot.amount
   const account = data.plan.assets.find((a) => a.id === pot.account)
   const percent = Math.min(100, Math.floor((amount / pot.target) * 100))
   const date = targetDate({ ...pot, amount })
@@ -139,12 +138,9 @@ function Valuation() {
     </div>
   )
 }
-function SavingsByAccount() {
+function SavingsByAccount({ shares }: { shares: Map<string, number> }) {
   const { data } = useApp()
-  const month = periodKey(planningDay(data))
-  const plan = outlookPlan(data.plan, data.outlook)
-  const b = ledger(plan).budget(month, true)
-  const shares = b.savingByAccount
+  const { plan } = data
   return (
     <details>
       <summary>Sparraten nach Banken</summary>
@@ -159,12 +155,16 @@ export function Dashboard() {
   const { data, go, examples, update } = useApp()
   const [settings, configure] = useState(false)
   const { plan } = data
-  const book = ledger(outlookPlan(plan, data.outlook))
+  const projectedPlan = outlookPlan(plan, data.outlook)
+  const book = ledger(projectedPlan)
   const now = planningDay(data)
   const { snap, date, known } = atDate(data)
-  const yearRows = planForecast(data, 12)
-  const m = yearRows[0]
-  const projected = yearRows.at(-1)!
+  const timeline = monthTimeline(
+    projectedPlan,
+    Array.from({ length: 12 }, (_, i) => month(shift(now, i))),
+  )
+  const m = timeline.rows[0]
+  const projected = timeline.rows.at(-1)!
   const due = Array.from({ length: 12 }, (_, i) => book.events(month(shift(now, i)), true))
     .flat()
     .filter((e) => e.date >= now && !e.booked)
@@ -295,7 +295,7 @@ export function Dashboard() {
         {!plan.assets.some((a) => a.type === 'Guthaben') && (
           <Add kind="assets" item={{ ...newAsset(), date: planningDay(data) }} />
         )}
-        <Row title="Gesamtvermögen" detail="" amount={snap.net + snap.debt} click={() => go('Vermögen')} />
+        <Row title="Gesamtvermögen" detail="" amount={snap.gross} click={() => go('Vermögen')} />
         <Row title="Wertpapiere" detail="" amount={stock} click={() => go('Vermögen')} />
         <Row
           title="Altersvorsorge"
@@ -314,7 +314,7 @@ export function Dashboard() {
           </button>
         }
       >
-        <SavingsByAccount />
+        <SavingsByAccount shares={m.savingByAccount} />
         <div className="savingPair">
           <button onClick={() => go('Spartöpfe')}>
             <small>{data.actual ? 'Heute' : dateLabel(date)}</small>
@@ -323,7 +323,7 @@ export function Dashboard() {
             </strong>
           </button>
           <button onClick={() => go('Finanzprognose')}>
-            <small>In 12 Monaten · Schätzung</small>
+            <small>Zum {dateLabel(projected.date)} · Schätzung</small>
             <strong>
               <Money value={projected.savings} />
             </strong>
@@ -361,9 +361,9 @@ export function Dashboard() {
         </div>
       </Section>
     ) : (
-      <Trends plan={plan} />
+      <Trends plan={plan} timeline={timeline} />
     ),
-    Budgetverteilung: <BudgetRing plan={outlookPlan(plan, data.outlook)} m={month(now)} />,
+    Budgetverteilung: <BudgetRing budget={m} />,
     Zahlungen: (
       <Section
         title="Kommende Zahlungen"
@@ -429,7 +429,7 @@ export function Dashboard() {
         }
       >
         {plan.pots.slice(0, 3).map((p) => (
-          <Goal key={p.id} pot={p} />
+          <Goal key={p.id} pot={p} amount={snap.pots.get(p.id) ?? 0} />
         ))}
         {!plan.pots.length && <Add kind="pots" item={{ ...newPot(), start: planningDay(data) }} />}
       </Section>
@@ -541,7 +541,7 @@ export function Assets() {
       {known && (
         <Metrics
           items={[
-            ['Gesamtvermögen', snap.cash + snap.assets + snap.pensionCapital],
+            ['Gesamtvermögen', snap.gross],
             ['Nettovermögen', snap.net],
             ['Verfügbares Guthaben', snap.available],
             ['Vorsorgevermögen', snap.pensionCapital],
@@ -640,21 +640,9 @@ export function Pots() {
     <>
       <Metrics
         items={[
-          [
-            'Notgroschen',
-            sum(
-              pots.filter((p) => p.emergency),
-              (p) => snap.pots.get(p.id) ?? 0,
-            ),
-          ],
-          [
-            'Zweckgebunden',
-            sum(
-              pots.filter((p) => !p.emergency),
-              (p) => snap.pots.get(p.id) ?? 0,
-            ),
-          ],
-          ['Monatliche Einzahlung', ledger(data.plan).budget(month(planningDay(data)), true).saving],
+          ['Notgroschen', snap.emergency],
+          ['Zweckgebunden', snap.bound],
+          ['Monatliche Einzahlung', planForecast(data, 1)[0].saving],
         ]}
       />
       {snap.shortfalls.size > 0 && (
@@ -669,7 +657,7 @@ export function Pots() {
           regulären Topfrate.
         </p>
         {pots.map((p) => (
-          <Goal key={p.id} pot={p} />
+          <Goal key={p.id} pot={p} amount={snap.pots.get(p.id) ?? 0} />
         ))}
       </Section>
     </>

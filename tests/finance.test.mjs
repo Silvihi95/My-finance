@@ -145,12 +145,12 @@ test('Future changes to savings rates adjust the goal date and forecast without 
     emergency: true,
     changes: [{ date: shift(today(), 2), monthly: 200 }],
   }
-  plan.assets = [{ ...newAsset(), id: 'giro', amount: 0 }]
+  plan.assets = [{ ...newAsset(), id: 'giro', amount: 500 }]
   plan.pots = [pot]
   const rows = forecast(plan, 4)
   assert.equal(targetDate(pot), shift(today(), 3))
   assert.equal(rows[3].emergency, 500)
-  assert.equal(rows[3].cash, 0)
+  assert.equal(rows[3].cash, 500)
   assert.equal(rows[3].saving, 200)
 })
 test('Forecast changes income, stops expenses and pays off loans', () => {

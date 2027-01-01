@@ -1,5 +1,6 @@
 import { chromium, webkit, devices } from 'playwright-core'
 import { preview } from 'vite'
+import { checkDashboard } from './dashboard.mjs'
 import { strict as assert } from 'node:assert'
 import { existsSync, mkdirSync, readFileSync } from 'node:fs'
 let updated = false
@@ -55,6 +56,7 @@ try {
   }
   mkdirSync('test-results', { recursive: true })
   await page.goto(url)
+  await checkDashboard(browser, url)
   const migration = await browser.newPage({ ...devices['iPhone 15 Pro'], locale: 'de-DE' })
   await migration.goto(url)
   await migration.getByRole('button', { name: 'Neue Buchung' }).waitFor()
@@ -229,7 +231,7 @@ try {
   await page.getByLabel('Vermögensstand').selectOption('Plan')
   assert.ok((await page.locator('.heroTotal').innerText()).includes('1.000,00'))
   await page.getByLabel('Zeitraum').selectOption('Kommende 20 Jahre')
-  assert.equal(await page.locator('canvas').getAttribute('aria-valuemax'), '240')
+  assert.equal(await page.locator('canvas').getAttribute('aria-valuemax'), '241')
   await nav('Vermögen')
   await click('Vermögenswert anlegen')
   await field('Bezeichnung', 'Giroprobe')
@@ -492,6 +494,7 @@ try {
   await field('Sparziel (€)', '5000')
   await click('Hinzufügen')
   await field('Neue Rate (€)', '125')
+  await page.getByLabel('Zielkonto').selectOption({ label: 'Tagesgeld' })
   await click('Speichern')
   await page.getByText('Testziel', { exact: true }).waitFor()
   await nav('Nebengewerbe')

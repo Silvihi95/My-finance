@@ -284,14 +284,13 @@ export function ledger(plan: Plan) {
           a.date.localeCompare(b.date) || Number(a.type === 'Abgleich') - Number(b.type === 'Abgleich'),
       )
   }
-  const plannedPots = (m: string) =>
-    plan.pots.filter(
-      (p) =>
-        !plan.payments.some(
-          (x) =>
-            x.type === 'Rücklage' && x.pot === p.id && x.date <= endOf(m) && (!x.end || x.end >= m + '-01'),
-        ),
+  const plannedPots = (m: string) => {
+    // An explicit contribution replaces the automatic one only in its own month.
+    const explicit = new Set(
+      plan.payments.filter((p) => p.type === 'Rücklage' && p.pot && occurrence(p, m)).map((p) => p.pot),
     )
+    return plan.pots.filter((p) => !explicit.has(p.id))
+  }
   const budget = (m: string, project = false, openingPots?: Map<string, number>) => {
     const flows = events(m, project).filter((e) => e.type !== 'Abgleich')
     const list = flows.filter((e) => e.source !== 'payout')
@@ -624,6 +623,28 @@ export function ledger(plan: Plan) {
       if (dest) add(dest, routed)
     }
   }
+  const valuation = (
+    balances: Map<string, number>,
+    pots: Map<string, number>,
+    assetBalances: Map<string, number>,
+    pensionCapital: number,
+    debtValue: number,
+  ) => {
+    const totals = savingTotals(plan, balances, pots)
+    const assets = sum([...assetBalances.values()], (value) => value)
+    const gross = round(totals.cash + assets + pensionCapital)
+    return {
+      ...totals,
+      balances: new Map(balances),
+      pots: new Map(pots),
+      assetBalances,
+      assets,
+      debt: debtValue,
+      pensionCapital,
+      gross,
+      net: round(gross - debtValue),
+    }
+  }
   const snapshot = (date: string) => {
     const balances = new Map(accounts.filter((a) => a.date <= date).map((a) => [a.id, a.amount]))
     const opening = openingDate(accounts)
@@ -646,34 +667,27 @@ export function ledger(plan: Plan) {
         apply(balances, pots, holdings, e)
       }
     }
-    const totals = savingTotals(plan, balances, pots)
     const assetBalances = new Map(
       plan.assets
         .filter((a) => a.type !== 'Guthaben' && a.date <= date && (!a.end || a.end > date || !saleDone(a)))
         .map((a) => [a.id, round(a.amount + (holdings.get(a.id) ?? 0))]),
     )
-    const assets = sum([...assetBalances.values()], (v) => v),
-      debtValue = debt(date)
     const pensionCapital = date < current ? 0 : sum(plan.retirement, (p) => p.amount)
-    return {
-      balances,
-      assetBalances,
-      holdings,
-      pots,
-      ...totals,
-      assets,
-      debt: debtValue,
-      pensionCapital,
-      net: round(totals.cash + assets + pensionCapital - debtValue),
-    }
+    return { ...valuation(balances, pots, assetBalances, pensionCapital, debt(date)), holdings }
   }
-  return { loans, events, budget, debt, investments, snapshot, apply, hasHistory, plannedPots }
+  return { loans, events, budget, debt, investments, snapshot, apply, hasHistory, plannedPots, valuation }
 }
 
 export function forecast(plan: Plan, count: number, through?: string) {
-  const book = ledger(plan)
+  return projectMonths(plan, ledger(plan), count, through)
+}
+
+function projectMonths(plan: Plan, book: ReturnType<typeof ledger>, count: number, through?: string) {
   const now = today()
-  const { balances, pots, holdings } = book.snapshot(now)
+  const initial = book.snapshot(now)
+  const balances = new Map(initial.balances)
+  const pots = new Map(initial.pots)
+  const holdings = new Map(initial.holdings)
   const values = new Map(plan.retirement.map((p) => [p.id, p.amount]))
   let cost = 0
   const rows = []
@@ -683,6 +697,18 @@ export function forecast(plan: Plan, count: number, through?: string) {
       m = month(date)
     const fullMonth = monthEnd === date
     const budget = book.budget(m, true, pots)
+    if (i === 0 && plan.closed.includes(m)) {
+      rows.push({
+        ...budget,
+        ...initial,
+        date: now,
+        cost: 0,
+        realNet: initial.net,
+        pension: 0,
+        burden: round(budget.fixed + budget.variable),
+      })
+      continue
+    }
     const future = book.events(m, true).filter((e) => !e.booked && e.date <= date)
     const deposits = plan.assets.filter(
       (a) => a.type === 'Guthaben' && a.date > now && a.date.startsWith(m) && a.date <= date,
@@ -737,13 +763,11 @@ export function forecast(plan: Plan, count: number, through?: string) {
       budget.potential = Math.max(0, budget.free)
     }
     for (const e of future) book.apply(balances, pots, holdings, e)
-    const totals = savingTotals(plan, balances, pots)
     const benefitsThisMonth = benefits(plan, m).map((b) => (balances.has(b.p.account) ? b : { ...b, own: 0 }))
     const pensionCapital = fullMonth
       ? advanceRetirement(values, benefitsThisMonth)
       : sum([...values.values()], (v) => v)
     const pension = sum(benefitsThisMonth, (b) => b.pension)
-    const cash = totals.cash
     const assetBalances = new Map(
       plan.assets
         .filter((a) => a.type !== 'Guthaben' && a.date <= date && (!a.end || a.end > date))
@@ -752,30 +776,20 @@ export function forecast(plan: Plan, count: number, through?: string) {
           return [a.id, round(a.amount * (1 + a.growth / 100) ** (months / 12) + (holdings.get(a.id) ?? 0))]
         }),
     )
-    const assets = sum([...assetBalances.values()], (v) => v)
-    const debt = book.debt(date, true)
+    const state = book.valuation(balances, pots, assetBalances, pensionCapital, book.debt(date, true))
     const installments = book.loans.flatMap((l) =>
       l.rows.filter(
         (r) => r.date.startsWith(m) && future.some((e) => e.source === 'loan' && e.id === l.loan.id),
       ),
     )
     cost = round(cost + sum(installments, (r) => r.fee + r.interest))
-    const net = round(cash + assets + pensionCapital - debt)
-
-    const realNet = round(net / (1 + plan.profile.inflation / 100) ** (i / 12))
+    const realNet = round(state.net / (1 + plan.profile.inflation / 100) ** (i / 12))
     rows.push({
       ...budget,
       date,
-      balances: new Map(balances),
-      assetBalances,
-      assets,
-      debt,
-      ...totals,
-      pots: new Map(pots),
+      ...state,
       cost,
-      net,
       realNet,
-      pensionCapital,
       pension,
       burden: round(budget.fixed + budget.variable),
     })
@@ -819,9 +833,11 @@ export function outlookPlan(plan: Plan, mode: Data['outlook']) {
   }
 }
 export function planForecast(data: Data, count: number, plan = data.plan) {
-  const date = planningDay(data)
-  const offset = Math.max(0, index(date) - index(today()))
-  return forecast(outlookPlan(plan, data.outlook), count + offset).slice(offset)
+  const first = month(planningDay(data))
+  return monthRows(
+    outlookPlan(plan, data.outlook),
+    Array.from({ length: count }, (_, i) => month(shift(first, i))),
+  )
 }
 export function atDate(data: Data) {
   const date = data.actual ? today() : planningDay(data)
@@ -833,22 +849,57 @@ export function atDate(data: Data) {
   return { date, snap, projected, known: projected || book.hasHistory(date) }
 }
 export function monthRows(plan: Plan, months: string[]) {
+  return monthTimeline(plan, months).rows
+}
+
+export function monthTimeline(plan: Plan, months: string[]) {
   const book = ledger(plan)
   const now = today()
-  const projected = forecast(plan, Math.max(0, index(months.at(-1)!) - index(now) + 1))
-  return months.map((m) => {
+  const projected = projectMonths(plan, book, Math.max(0, index(months.at(-1)!) - index(now) + 1))
+  const rows = months.map((m) => {
     const offset = index(m) - index(now)
     if (offset >= 0 && !(offset === 0 && plan.closed.includes(m)))
       return { ...projected[offset], estimated: true, known: true }
     const date = offset === 0 ? now : endOf(m)
+    const snapshot = book.snapshot(date)
+    const budget = book.budget(m, true)
     return {
-      ...book.budget(m, true),
-      ...book.snapshot(date),
+      ...budget,
+      ...snapshot,
+      cost: 0,
+      pension: 0,
+      realNet: snapshot.net,
+      burden: round(budget.fixed + budget.variable),
       date,
       estimated: false,
       known: book.hasHistory(date),
     }
   })
+  const first = months[0]
+  const offset = index(first) - index(now)
+  const start = offset === 0 ? now : first + '-01'
+  const firstAccount = plan.assets
+    .map((a) => a.date)
+    .filter((d) => d.startsWith(first))
+    .sort()[0]
+  const date = !book.hasHistory(start) && firstAccount ? firstAccount : start
+  if (!offset && date === now) {
+    return { rows, opening: { ...book.snapshot(now), date, known: book.hasHistory(now), estimated: false } }
+  }
+  const previous =
+    offset > 0 ? projected[offset - 1] : book.snapshot(offset === 0 ? now : endOf(shift(first, -1)))
+  const balances = new Map(previous.balances)
+  const assets = new Map(previous.assetBalances)
+  const pots = new Map(previous.pots)
+  for (const a of plan.assets) {
+    if (a.date !== date) continue
+    if (a.type === 'Guthaben') balances.set(a.id, a.amount)
+    else assets.set(a.id, a.amount)
+  }
+  for (const p of plan.pots) if (p.start === date) pots.set(p.id, p.amount)
+  const opening = book.valuation(balances, pots, assets, previous.pensionCapital, previous.debt)
+  const estimated = offset > 0 && book.hasHistory(endOf(shift(first, -1)))
+  return { rows, opening: { ...opening, date, known: book.hasHistory(date), estimated } }
 }
 
 export function vehicleScenario(plan: Plan, c: Car, date: string): Scenario {

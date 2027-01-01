@@ -14,7 +14,7 @@ import {
   planningDay,
   DEFAULT_START,
 } from '../src/model.ts'
-import { ledger, atDate, planForecast, forecast, occurrence } from '../src/finance.ts'
+import { ledger, atDate, planForecast, forecast, occurrence, monthTimeline } from '../src/finance.ts'
 import { backup, restore, validate } from '../src/storage.ts'
 import { schedule } from '../src/loans.ts'
 import { purchasePlan } from '../src/targets.ts'
@@ -45,6 +45,65 @@ test('Opening balances, day cutoff, payments and later balances are separate', (
   assert.equal(atDate(data).snap.cash, 1200)
   assert.equal(planForecast(data, 2)[1].cash, 1200)
   assert.equal(ledger(data.plan).snapshot(now).cash, 0)
+})
+test('Opening before a purchase, daily cutoff and the following month use the same balances', () => {
+  const data = empty()
+  const first = month(date(1))
+  data.startDate = first + '-01'
+  const a = bank('Sparen', 4000, { date: first + '-03', purpose: 'Freie Ersparnisse' })
+  const giro = bank('Giro', 1000, { date: first + '-03' })
+  data.plan.assets = [a, giro]
+  data.plan.payments = [
+    payment({ type: 'Rücklage', account: giro.id, destination: a.id, date: first + '-05', amount: 100 }),
+    payment({
+      type: 'Ausgabe',
+      date: first + '-15',
+      interval: 'Einmalig',
+      amount: 2000,
+      funding: [{ type: 'Sparguthaben', account: a.id }],
+    }),
+  ]
+  const { opening, rows } = monthTimeline(data.plan, [first, month(date(2))])
+  assert.equal(opening.date, a.date)
+  assert.equal(opening.savings, 4000)
+  assert.equal(opening.gross, 5000)
+  data.asOf = first + '-14'
+  assert.equal(atDate(data).snap.savings, 4100)
+  data.asOf = first + '-15'
+  assert.equal(atDate(data).snap.savings, 2100)
+  assert.deepEqual(
+    rows.map((r) => r.savings),
+    [2100, 2200],
+  )
+  assert.deepEqual(
+    rows.map((r) => r.gross),
+    [3000, 3000],
+  )
+  assert.deepEqual(
+    planForecast(data, 2).map((r) => r.savings),
+    [2100, 2200],
+  )
+})
+test('A closed month carries the booked balance forward without replaying open transfers', () => {
+  const p = empty().plan
+  const a = bank('Giro', 1000)
+  const b = bank('Sparen', 2000, { purpose: 'Freie Ersparnisse' })
+  p.assets = [a, b]
+  p.closed = [month(now)]
+  p.payments = [payment({ type: 'Rücklage', account: a.id, destination: b.id })]
+  const { rows } = monthTimeline(p, [month(now), month(date(1))])
+  assert.deepEqual(
+    rows.map((r) => r.savings),
+    [2000, 2200],
+  )
+  assert.deepEqual(
+    rows.map((r) => r.balances.get(a.id)),
+    [1000, 800],
+  )
+  assert.deepEqual(
+    rows.map((r) => r.gross),
+    [3000, 3000],
+  )
 })
 test('Projected balances respect three outlook modes', () => {
   const data = empty()

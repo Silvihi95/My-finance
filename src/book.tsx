@@ -208,7 +208,7 @@ export function Book() {
         </Section>
       )}
       <MonthReview key={m} m={m} book={book} />
-      <BudgetRing plan={outlookPlan(data.plan, data.outlook)} m={m} />
+      <BudgetRing budget={b} />
     </>
   )
 }

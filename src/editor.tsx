@@ -760,8 +760,18 @@ export function EditorDialog({ editor, close }: { editor: Editor; close: () => v
               )}
               {field('deadline', 'Zieldatum (optional)', 'optional')}
               {field('emergency', 'Frei verfügbare Notfallreserve', 'checkbox')}
-              {link('sourceAccount', 'Quellkonto', accounts, s.automatic || s.monthly > 0)}
-              {link('account', 'Zielkonto', accounts, s.automatic || s.monthly > 0)}
+              {link(
+                'sourceAccount',
+                'Quellkonto',
+                accounts,
+                s.automatic || s.monthly > 0 || s.changes.some((change) => change.monthly > 0),
+              )}
+              {link(
+                'account',
+                'Zielkonto',
+                accounts,
+                s.automatic || s.monthly > 0 || s.changes.some((change) => change.monthly > 0),
+              )}
             </>
           )}
           {kind === 'goals' && (

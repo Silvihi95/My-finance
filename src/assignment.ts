@@ -55,13 +55,16 @@ export function unassigned(plan: Plan) {
       needsTarget: false,
     }))
   const pots = plan.pots
-    .filter((p) => !p.account && (p.amount || p.monthly || p.automatic || p.changes.length))
+    .filter((p) => {
+      const activeRate = p.monthly || p.automatic || p.changes.some((change) => change.monthly > 0)
+      return (!p.account && p.amount) || (activeRate && (!p.account || !p.sourceAccount))
+    })
     .map((p) => ({
       ...p,
       kind: 'pots' as const,
       date: p.start,
       detail: 'Spartopf',
-      needsTarget: true,
+      needsTarget: !p.account,
       account: p.sourceAccount,
     }))
   return [...payments, ...jobs, ...loans, ...sales, ...pensions, ...pots].sort((a, b) =>
@@ -77,8 +80,9 @@ export function assignAccounts(plan: Plan, ids: string[], account: string, targe
   for (const entry of selected) {
     if (entry.kind === 'pots') {
       const pot = next.pots.find((p) => p.id === entry.id)!
-      if (!target || (!pot.sourceAccount && !account)) throw Error('Bitte Quell- und Zielkonto auswählen.')
-      pot.account = target
+      if ((!pot.account && !target) || (!pot.sourceAccount && !account))
+        throw Error('Bitte Quell- und Zielkonto auswählen.')
+      pot.account ||= target
       pot.sourceAccount ||= account
       continue
     }
